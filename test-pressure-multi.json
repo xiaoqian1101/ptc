@@ -1,0 +1,37 @@
+{
+  "plan_id": "PTC-DEMO-PRESSURE-MULTI",
+  "task_name": "【CG65BJ-CS6176A-G】【压力测试】【DVT】多缺陷",
+  "product_model": "CG65BJ-CS6176A-G",
+  "actual_model": "CG65BJ-CS6176A-G",
+  "test_post": "压力测试",
+  "result": "FAIL",
+  "tester": "曾孝谦",
+  "reporter": "覃敏",
+  "date_value": "2026-04-21",
+  "jira_url": "",
+  "version_image": "",
+  "source_report": "",
+  "subtasks": [
+    {
+      "name": "硬开关机压测",
+      "status": "FAIL",
+      "note": ""
+    }
+  ],
+  "issues": [
+    {
+      "url": "https://jira.cvte.com/browse/H01231563-1652",
+      "issue_type": "缺陷",
+      "level": "B",
+      "issue_id": "H01231563-1652",
+      "remark": ""
+    },
+    {
+      "url": "https://jira.cvte.com/browse/H01231564-1653",
+      "issue_type": "缺陷",
+      "level": "A",
+      "issue_id": "H01231564-1653",
+      "remark": ""
+    }
+  ]
+}

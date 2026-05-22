@@ -1,0 +1,27 @@
+{
+  "plan_id": "PTC-20260420-TP005",
+  "task_name": "【NT86VA-BOP181A-G】【集成测试】【【CDE31】【9681】【viewsonic_biaopai】26Q2 冒烟测试】A3--2H",
+  "product_model": "NT86VA-BOP181A-G",
+  "actual_model": "CDE8631",
+  "test_post": "集成测试",
+  "result": "PASS",
+  "tester": "曾孝谦",
+  "reporter": "覃敏",
+  "date_value": "2026-04-21",
+  "jira_url": "",
+  "version_image": "",
+  "source_report": "",
+  "subtasks": [
+    {
+      "name": "生产测试指南",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "name": "PID 测试",
+      "status": "PASS",
+      "note": ""
+    }
+  ],
+  "issues": []
+}

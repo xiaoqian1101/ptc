@@ -1,0 +1,60 @@
+{
+  "plan_id": "PTC-DEMO-PRESSURE",
+  "task_name": "【CG65BJ-CS6176A-G】【压力测试】【DVT】",
+  "product_model": "CG65BJ-CS6176A-G",
+  "actual_model": "CG65BJ-CS6176A-G",
+  "test_post": "压力测试",
+  "result": "FAIL",
+  "tester": "曾孝谦",
+  "reporter": "覃敏",
+  "date_value": "2026-04-21",
+  "jira_url": "https://jira.cvte.com/browse/H01242046-447",
+  "version_image": "",
+  "source_report": "",
+  "subtasks": [
+    {
+      "name": "硬开关机压测",
+      "status": "FAIL",
+      "note": "步骤:1、65寸整机执行硬开关机压测100次\n预期:65寸整机开关机稳定，声音图像正常"
+    },
+    {
+      "name": "软开关机压测",
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "name": "通道切换压测",
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "name": "熄屏唤醒压测",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "name": "工厂菜单煲机",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "name": "U盘视频煲机",
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "name": "联网播放在线视频煲机",
+      "status": "PASS",
+      "note": ""
+    }
+  ],
+  "issues": [
+    {
+      "url": "https://jira.cvte.com/browse/H01242046-447",
+      "issue_type": "缺陷",
+      "level": "B",
+      "issue_id": "H01242046-447",
+      "remark": ""
+    }
+  ]
+}

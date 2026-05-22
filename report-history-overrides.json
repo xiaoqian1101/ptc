@@ -1,0 +1,30 @@
+{
+  "tasks": {
+    "PTC-TA-20260409-001-TP004": {
+      "history_notes": [
+        "Prompt image recognized Product as IFP65G1.",
+        "Generated output from the current run: testoutput/IFP65G1_试产测试报告_FAIL_20260410.xlsx.",
+        "Only DQE测试用例 row 70 was mapped to FAIL from the confirmed defect context; remarks columns remain blank."
+      ],
+      "confirmed_mappings": [
+        {
+          "issue_id": "H01231563-1652",
+          "sheet": "DQE测试用例 ",
+          "row": 70,
+          "case_title": "高级设置-Port-HDMI with One Wire",
+          "result": "FAIL"
+        }
+      ]
+    }
+  },
+  "issues": {
+    "H01231563-1652": {
+      "url": "https://jira.cvte.com/browse/H01231563-1652",
+      "aggregate_url": "https://jira.cvte.com/issues/?jql=key%20in%20%28H01231563-1652%29",
+      "mapped_sheet": "DQE测试用例 ",
+      "mapped_row": 70,
+      "mapped_case_title": "高级设置-Port-HDMI with One Wire",
+      "source": "manual-confirmed-local-history"
+    }
+  }
+}

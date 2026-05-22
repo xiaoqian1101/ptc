@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>测试报告生成台</title>
+  <style>
+    :root {
+      --bg: #f3efe6;
+      --panel: #fffdf8;
+      --ink: #1f2a37;
+      --muted: #6b7280;
+      --line: #d7cfc2;
+      --accent: #1f6f5f;
+      --accent-2: #c96a3d;
+      --danger: #b42318;
+      --shadow: 0 18px 60px rgba(31, 42, 55, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(201, 106, 61, 0.16), transparent 24%),
+        radial-gradient(circle at top right, rgba(31, 111, 95, 0.18), transparent 28%),
+        linear-gradient(180deg, #f8f4ec 0%, var(--bg) 100%);
+      min-height: 100vh;
+    }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    .hero {
+      display: grid;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      width: fit-content;
+      padding: 6px 10px;
+      border: 1px solid rgba(31, 111, 95, 0.18);
+      border-radius: 999px;
+      color: var(--accent);
+      background: rgba(31, 111, 95, 0.08);
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 5vw, 44px);
+      line-height: 1.08;
+    }
+
+    .hero p {
+      margin: 0;
+      max-width: 760px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.7fr);
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(31, 42, 55, 0.08);
+      border-radius: 24px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 18px;
+    }
+
+    .stack {
+      display: grid;
+      gap: 14px;
+    }
+
+    label {
+      display: grid;
+      gap: 8px;
+      font-size: 14px;
+      color: #334155;
+    }
+
+    input, textarea, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font: inherit;
+      color: var(--ink);
+      background: #fff;
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    textarea { min-height: 116px; resize: vertical; }
+
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 4px rgba(31, 111, 95, 0.12);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1px dashed var(--line);
+      border-radius: 16px;
+      background: rgba(201, 106, 61, 0.04);
+    }
+
+    .check input {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 12px 18px;
+      font: inherit;
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+    .primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .ghost {
+      background: rgba(31, 111, 95, 0.08);
+      color: var(--accent);
+    }
+
+    .meta-list {
+      display: grid;
+      gap: 10px;
+      font-size: 14px;
+    }
+
+    .meta-item {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(31, 111, 95, 0.06);
+      border: 1px solid rgba(31, 111, 95, 0.1);
+    }
+
+    .status {
+      min-height: 22px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .status.error {
+      color: var(--danger);
+    }
+
+    .status.success {
+      color: var(--accent);
+    }
+
+    .auth-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      border-radius: 16px;
+      border: 1px solid rgba(31, 42, 55, 0.08);
+      background: rgba(31, 42, 55, 0.03);
+    }
+
+    .auth-meta {
+      display: grid;
+      gap: 4px;
+    }
+
+    .auth-badge {
+      display: inline-flex;
+      align-items: center;
+      width: fit-content;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: rgba(107, 114, 128, 0.12);
+      color: var(--muted);
+    }
+
+    .auth-badge.online {
+      background: rgba(31, 111, 95, 0.12);
+      color: var(--accent);
+    }
+
+    .auth-badge.offline {
+      background: rgba(180, 35, 24, 0.12);
+      color: var(--danger);
+    }
+
+    .result-links {
+      display: grid;
+      gap: 8px;
+    }
+
+    .link-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(31, 111, 95, 0.1);
+      background: rgba(31, 111, 95, 0.04);
+    }
+
+    .link-main {
+      min-width: 0;
+      display: grid;
+      gap: 4px;
+    }
+
+    .link-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .result-links a {
+      color: var(--accent);
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .result-links a:hover {
+      text-decoration: underline;
+    }
+
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 16px;
+      background: #1f2937;
+      color: #e5eef9;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .dropzone {
+      border: 1.5px dashed rgba(31, 111, 95, 0.35);
+      border-radius: 16px;
+      padding: 18px 16px;
+      background: rgba(31, 111, 95, 0.05);
+      color: #335c54;
+      cursor: pointer;
+      transition: border-color 160ms ease, background 160ms ease, transform 120ms ease;
+    }
+
+    .dropzone:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent);
+    }
+
+    .dropzone.active {
+      border-color: var(--accent-2);
+      background: rgba(201, 106, 61, 0.08);
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .dropzone-meta {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+
+    @media (max-width: 900px) {
+      .grid, .row {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <span class="eyebrow">Report Console</span>
+      <h1>测试报告生成台</h1>
+      <p>
+        当前页面由本地 Python 服务提供。默认可通过 <strong>http://__LAN_IP__:__PORT__</strong> 在同一局域网内访问。
+        如果要让其他人访问，直接把这个地址发给对方即可。当前页面复用现有测试报告规则，不单独重写生成逻辑。
+      </p>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2>生成参数</h2>
+        <form id="report-form" class="stack">
+          <label>
+            PTC 任务编号 / 中文指令
+            <textarea id="instruction" placeholder="示例：输出 PTC-TA-20260324-001-TP008 的测试报告"></textarea>
+          </label>
+
+          <div class="row">
+            <label>
+              真实机型
+              <input id="actual_model" type="text" placeholder="可留空，留空则按 PTC 数据">
+            </label>
+            <label>
+              审核人
+              <input id="reviewer" type="text" value="覃敏">
+            </label>
+          </div>
+
+          <div class="row">
+            <label>
+              固定文档链接 / 兼容性源报告路径
+              <input id="source_report_path" type="text" placeholder="兼容性任务时填写本机文件路径">
+            </label>
+            <label>
+              备注文档链接
+              <input id="document_link" type="text" placeholder="可选，仅保留在返回结果里">
+            </label>
+          </div>
+
+          <div class="row">
+            <label>
+              审核人工号
+              <input id="audit_account" type="text" value="qinmin" placeholder="勾选上传到 PTC 时使用">
+            </label>
+            <div class="stack">
+              <span>兼容性源报告拖拽区</span>
+              <input id="source_report_file" type="file" accept=".xlsx,.xlsm,.xltx,.xltm" hidden>
+              <div id="source-dropzone" class="dropzone" role="button" tabindex="0">
+                <div class="dropzone-title">把兼容性源报告直接拖到这里</div>
+                <div class="dropzone-meta" id="source-dropzone-meta">仅兼容性测试使用；也可点击此区域选择文件</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="stack">
+              <span>版本信息图片拖拽区</span>
+              <input id="version_image" type="file" accept="image/*" hidden>
+              <div id="version-dropzone" class="dropzone" role="button" tabindex="0">
+                <div class="dropzone-title">把版本信息图片直接拖到这里</div>
+                <div class="dropzone-meta" id="version-dropzone-meta">生成时会直接放入模板版本信息区域；也可点击此区域选择图片</div>
+              </div>
+            </div>
+            <div class="hint">
+              拖拽上传优先于文本路径。
+              兼容性测试可直接拖入源报告 Excel；压力测试、集成测试、兼容性测试都共用同一套机型、审核人、版本图覆盖逻辑。
+              结果区的“本机打开”会直接在启动服务的这台电脑上打开 Excel 文件。
+            </div>
+          </div>
+
+          <label class="check">
+            <input id="confirm_upload" type="checkbox">
+            <span>生成完成后自动上传到 PTC</span>
+          </label>
+
+          <div class="auth-bar">
+            <div class="auth-meta">
+              <strong>PTC 登录状态</strong>
+              <span id="auth-status-text" class="hint">正在检测当前登录状态...</span>
+            </div>
+            <div class="actions">
+              <span id="auth-status-badge" class="auth-badge">检测中</span>
+              <button class="ghost" type="button" id="refresh-auth-btn">刷新状态</button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button id="submit-btn" class="primary" type="submit">生成报告</button>
+            <button class="ghost" type="button" id="reset-btn">清空表单</button>
+          </div>
+
+          <div id="status" class="status"></div>
+        </form>
+      </section>
+
+      <aside class="card stack">
+        <div>
+          <h2>使用说明</h2>
+          <div class="meta-list">
+            <div class="meta-item">网页入口只负责收参，核心生成规则继续复用现有 Python 脚本。</div>
+            <div class="meta-item">版本图会作为文件上传，不需要再手动拖到终端。</div>
+            <div class="meta-item">勾选上传到 PTC 时，会直接复用当前脚本里的上传逻辑。</div>
+            <div class="meta-item">如果同事访问不了，请确认他们和你的电脑在同一网络，并且防火墙允许当前端口。</div>
+          </div>
+        </div>
+
+        <div>
+          <h2>结果文件</h2>
+          <div id="result-links" class="result-links"></div>
+        </div>
+
+        <div>
+          <h2>实际带入</h2>
+          <div id="applied-tasks" class="meta-list"></div>
+        </div>
+
+        <div>
+          <h2>接口返回</h2>
+          <pre id="result-json">等待生成...</pre>
+        </div>
+
+        <div class="hint">
+          当前服务不会自动暴露到公网。默认只保证本机和局域网可访问。
+          如果以后需要公网访问，可以再接反向代理、固定域名或内网穿透。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("report-form");
+    const submitBtn = document.getElementById("submit-btn");
+    const resetBtn = document.getElementById("reset-btn");
+    const statusEl = document.getElementById("status");
+    const resultJsonEl = document.getElementById("result-json");
+    const resultLinksEl = document.getElementById("result-links");
+    const appliedTasksEl = document.getElementById("applied-tasks");
+    const authStatusBadgeEl = document.getElementById("auth-status-badge");
+    const authStatusTextEl = document.getElementById("auth-status-text");
+    const refreshAuthBtn = document.getElementById("refresh-auth-btn");
+    const sourceFileInput = document.getElementById("source_report_file");
+    const versionFileInput = document.getElementById("version_image");
+    const sourceDropzone = document.getElementById("source-dropzone");
+    const versionDropzone = document.getElementById("version-dropzone");
+    const sourceDropzoneMeta = document.getElementById("source-dropzone-meta");
+    const versionDropzoneMeta = document.getElementById("version-dropzone-meta");
+
+    let selectedSourceReport = null;
+    let selectedVersionImage = null;
+
+    function setStatus(message, type = "") {
+      statusEl.textContent = message;
+      statusEl.className = `status ${type}`.trim();
+    }
+
+    function setAuthStatus(payload = {}) {
+      const online = Boolean(payload.logged_in);
+      authStatusBadgeEl.textContent = online ? "已登录" : "未登录";
+      authStatusBadgeEl.className = `auth-badge ${online ? "online" : "offline"}`;
+      authStatusTextEl.textContent = payload.message || (online ? "PTC 当前可直接访问。" : "生成时会自动拉起 Chrome 登录。");
+    }
+
+    async function refreshAuthStatus() {
+      authStatusBadgeEl.textContent = "检测中";
+      authStatusBadgeEl.className = "auth-badge";
+      authStatusTextEl.textContent = "正在检测当前登录状态...";
+      try {
+        const response = await fetch("/api/auth/status");
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "状态检测失败");
+        }
+        setAuthStatus(data);
+      } catch (error) {
+        authStatusBadgeEl.textContent = "检测失败";
+        authStatusBadgeEl.className = "auth-badge offline";
+        authStatusTextEl.textContent = `状态检测失败：${error.message}`;
+      }
+    }
+
+    function resetResult() {
+      resultLinksEl.innerHTML = "";
+      appliedTasksEl.innerHTML = "";
+      resultJsonEl.textContent = "等待生成...";
+    }
+
+    function renderPickedFile(metaEl, file, emptyText) {
+      metaEl.textContent = file ? `${file.name} (${Math.ceil(file.size / 1024)} KB)` : emptyText;
+    }
+
+    function setDroppedFile(kind, file) {
+      if (kind === "source") {
+        selectedSourceReport = file;
+        renderPickedFile(sourceDropzoneMeta, file, "仅兼容性测试使用；也可点击此区域选择文件");
+        return;
+      }
+      selectedVersionImage = file;
+      renderPickedFile(versionDropzoneMeta, file, "生成时会直接放入模板版本信息区域；也可点击此区域选择图片");
+    }
+
+    function bindDropzone(dropzoneEl, inputEl, kind) {
+      const activate = () => dropzoneEl.classList.add("active");
+      const deactivate = () => dropzoneEl.classList.remove("active");
+
+      dropzoneEl.addEventListener("click", () => inputEl.click());
+      dropzoneEl.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          inputEl.click();
+        }
+      });
+      ["dragenter", "dragover"].forEach((eventName) => {
+        dropzoneEl.addEventListener(eventName, (event) => {
+          event.preventDefault();
+          activate();
+        });
+      });
+      ["dragleave", "drop"].forEach((eventName) => {
+        dropzoneEl.addEventListener(eventName, (event) => {
+          event.preventDefault();
+          deactivate();
+        });
+      });
+      dropzoneEl.addEventListener("drop", (event) => {
+        const [file] = event.dataTransfer.files || [];
+        if (file) {
+          setDroppedFile(kind, file);
+        }
+      });
+      inputEl.addEventListener("change", () => {
+        const [file] = inputEl.files || [];
+        if (file) {
+          setDroppedFile(kind, file);
+        }
+      });
+    }
+
+    function renderAppliedTasks(data) {
+      appliedTasksEl.innerHTML = "";
+      const items = data.applied_tasks || [];
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "meta-item";
+        empty.textContent = "等待生成后显示实际带入的机型、版本图和审核人。";
+        appliedTasksEl.appendChild(empty);
+        return;
+      }
+
+      items.forEach((item) => {
+        const block = document.createElement("div");
+        block.className = "meta-item";
+        block.innerHTML = [
+          `<strong>${item.plan_id || ""}</strong>`,
+          `测试岗位：${item.test_post || ""}`,
+          `机型：${item.actual_model || "未覆盖"}`,
+          `审核人：${item.reviewer || "未填写"}`,
+          `版本图：${item.version_image || "未上传"}`,
+          `兼容性源报告：${item.source_report || "未提供"}`,
+        ].join("<br>");
+        appliedTasksEl.appendChild(block);
+      });
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function openLocalFile(item) {
+      const response = await fetch("/api/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "report", name: item.name }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || "打开失败");
+      }
+      setStatus(`已在本机打开：${item.name}`, "success");
+    }
+
+    function renderLinks(data) {
+      resultLinksEl.innerHTML = "";
+      const groups = [
+        { title: "报告文件", items: data.report_files || [] },
+        { title: "JSON 文件", items: data.json_files || [] },
+      ];
+
+      groups.forEach((group) => {
+        if (!group.items.length) return;
+        const title = document.createElement("strong");
+        title.textContent = group.title;
+        resultLinksEl.appendChild(title);
+        group.items.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "link-row";
+
+          const main = document.createElement("div");
+          main.className = "link-main";
+
+          const link = document.createElement("a");
+          link.href = item.url;
+          link.textContent = `${item.name}`;
+          link.target = "_blank";
+          main.appendChild(link);
+
+          const path = document.createElement("div");
+          path.className = "hint";
+          path.textContent = item.path || "";
+          main.appendChild(path);
+
+          row.appendChild(main);
+
+          const actions = document.createElement("div");
+          actions.className = "link-actions";
+
+          if (group.title === "报告文件") {
+            const openBtn = document.createElement("button");
+            openBtn.type = "button";
+            openBtn.className = "ghost";
+            openBtn.textContent = "本机打开";
+            openBtn.addEventListener("click", async () => {
+              try {
+                openBtn.disabled = true;
+                await openLocalFile(item);
+              } catch (error) {
+                setStatus(`打开失败：${error.message}`, "error");
+              } finally {
+                openBtn.disabled = false;
+              }
+            });
+            actions.appendChild(openBtn);
+          }
+
+          const downloadBtn = document.createElement("a");
+          downloadBtn.href = item.url;
+          downloadBtn.textContent = "下载";
+          downloadBtn.target = "_blank";
+          actions.appendChild(downloadBtn);
+
+          row.appendChild(actions);
+          resultLinksEl.appendChild(row);
+        });
+      });
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submitBtn.disabled = true;
+      setStatus("正在生成，请稍候...");
+      resetResult();
+
+      try {
+        const payload = {
+          instruction: document.getElementById("instruction").value.trim(),
+          actual_model: document.getElementById("actual_model").value.trim(),
+          source_report_path: document.getElementById("source_report_path").value.trim(),
+          document_link: document.getElementById("document_link").value.trim(),
+          reviewer: document.getElementById("reviewer").value.trim(),
+          audit_account: document.getElementById("audit_account").value.trim(),
+          confirm_upload: document.getElementById("confirm_upload").checked,
+        };
+
+        if (selectedVersionImage) {
+          payload.version_image_name = selectedVersionImage.name;
+          payload.version_image_base64 = await readFileAsBase64(selectedVersionImage);
+        }
+
+        if (selectedSourceReport) {
+          payload.source_report_name = selectedSourceReport.name;
+          payload.source_report_base64 = await readFileAsBase64(selectedSourceReport);
+        }
+
+        const response = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+        resultJsonEl.textContent = JSON.stringify(data, null, 2);
+
+        if (!response.ok || !data.success) {
+          setStatus(data.error || "生成失败", "error");
+          renderAppliedTasks(data);
+          return;
+        }
+
+        renderLinks(data);
+        renderAppliedTasks(data);
+        setStatus("生成完成。", "success");
+      } catch (error) {
+        setStatus(`请求失败：${error.message}`, "error");
+        resultJsonEl.textContent = String(error.stack || error);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    resetBtn.addEventListener("click", () => {
+      form.reset();
+      selectedSourceReport = null;
+      selectedVersionImage = null;
+      document.getElementById("reviewer").value = "覃敏";
+      document.getElementById("audit_account").value = "qinmin";
+      renderPickedFile(sourceDropzoneMeta, null, "仅兼容性测试使用；也可点击此区域选择文件");
+      renderPickedFile(versionDropzoneMeta, null, "生成时会直接放入模板版本信息区域；也可点击此区域选择图片");
+      setStatus("");
+      resetResult();
+    });
+
+    refreshAuthBtn.addEventListener("click", () => {
+      refreshAuthStatus();
+    });
+
+    bindDropzone(sourceDropzone, sourceFileInput, "source");
+    bindDropzone(versionDropzone, versionFileInput, "version");
+    renderPickedFile(sourceDropzoneMeta, null, "仅兼容性测试使用；也可点击此区域选择文件");
+    renderPickedFile(versionDropzoneMeta, null, "生成时会直接放入模板版本信息区域；也可点击此区域选择图片");
+    renderAppliedTasks({});
+    refreshAuthStatus();
+    window.setInterval(refreshAuthStatus, 30000);
+  </script>
+</body>
+</html>

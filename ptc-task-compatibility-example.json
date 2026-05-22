@@ -1,0 +1,22 @@
+{
+  "plan_id": "PTC-DEMO-COMPAT",
+  "task_name": "【IFP65G1】【兼容性测试】",
+  "product_model": "MA65VL-CS3183A-G",
+  "actual_model": "IFP65G1",
+  "test_post": "兼容性测试",
+  "result": "PASS",
+  "tester": "曾孝谦",
+  "reporter": "覃敏",
+  "date_value": "2026-04-09",
+  "jira_url": "",
+  "version_image": "",
+  "source_report": "",
+  "subtasks": [
+    {
+      "name": "HDMI IN兼容性测试",
+      "status": "PASS",
+      "note": ""
+    }
+  ],
+  "issues": []
+}

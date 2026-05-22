@@ -17,7 +17,8 @@ chrome_data/
 
 # Generated report/runtime artifacts
 ptc-json-output/
-testoutput/
+testoutput/*
+!testoutput/.gitkeep
 web_uploads/
 ptc-upload/
 tmp/

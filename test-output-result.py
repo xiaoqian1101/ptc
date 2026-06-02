@@ -126,7 +126,7 @@ EVT_DVT_SOURCE_SKIP_KEYWORDS = ("设置方法", "一览表", "测试数据", "�
 PID_KEYWORDS = ("pid 测试", "pid差异测试", "pid 差异测试", "pid")
 REGION_FILE_KEYWORDS = ("区域文件测试", "区域文件", "区域测试")
 GUIDE_KEYWORDS = ("生产测试指南", "生产指南测试", "生产指南", "生成测试指南")
-TRIAL_KEYWORDS = ("试产测试", "试产软件测试", "试产用例测试", "试产用例")
+TRIAL_KEYWORDS = ("试产测试", "试产软件测试", "试产用例测试", "试产用例", "DQE测试", "DQE软件测试", "VSQA验货", "VSQA测试", "软件测试用例测试")
 MODULE_KEYWORDS = ("模块-", "模块测试", "pc模块", "PC模块")
 PROJECT_ID_KEYWORDS = ("project id", "projectid", "升级-project id", "升级project id", "project id功能")
 PRESSURE_TITLE_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -993,6 +993,20 @@ def update_cover_sheet(ws: Any, task: TaskContext, file_no: str) -> None:
     set_if_present(ws, "C14", file_no)
     set_if_present(ws, "E14", REPORT_REVISION)
     set_if_present(ws, "C16", report_reviewer(task))
+    if hasattr(ws, "_images"):
+        ws._images = []
+    if hasattr(ws, "_charts"):
+        ws._charts = []
+    display_model = task.actual_model or task.product_model
+    for row in range(1, min(ws.max_row, 12) + 1):
+        for col in range(1, min(ws.max_column, 10) + 1):
+            cell = ws.cell(row, col)
+            text = normalize_text(cell.value)
+            if not text or "测试报告" not in text:
+                continue
+            match = re.search(r"[A-Za-z0-9][A-Za-z0-9_-]+机型", text)
+            if match:
+                cell.value = text.replace(match.group(0), f"{display_model}机型")
 
 
 def update_outline_sheet(ws: Any, task: TaskContext, file_no: str) -> None:
@@ -2086,6 +2100,79 @@ def extract_check_items(note: str) -> list[str]:
     return [normalize_text(item) for item in parts if normalize_text(item)]
 
 
+def extract_channel_from_note(note: str) -> str:
+    match = re.search(r"(?:开关机|测试)?通道\s*[:：]\s*([^\n,，;；]+)", note)
+    return normalize_text(match.group(1)) if match else ""
+
+
+def extract_power_count(note: str) -> str:
+    match = re.search(r"(?:硬开关机|软开关机|开关机|快速开关机)?\s*次数[^：:\n]*[:：]\s*(\d+\s*次)", note)
+    return normalize_text(match.group(1)) if match else ""
+
+
+_STEP_CHECK_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "触摸": ("触摸",),
+    "u盘": ("u盘", "usb"),
+    "usb": ("u盘", "usb"),
+    "录音": ("录音", "录制"),
+    "声音": ("录音", "声音", "音色", "播放"),
+    "音频": ("录音", "声音", "音色", "播放"),
+    "播放": ("播放", "片源"),
+    "视频": ("播放", "视频", "片源"),
+    "画面": ("画面",),
+    "网络": ("网络", "wifi", "有线"),
+}
+
+
+def filter_steps_by_checks(step_text: str | None, expect_text: str | None, checks: list[str]) -> tuple[str | None, str | None]:
+    if not checks or not step_text:
+        return step_text, expect_text
+    relevant_keywords: set[str] = set()
+    for check in checks:
+        check_lower = check.casefold()
+        for key, kws in _STEP_CHECK_KEYWORDS.items():
+            if key in check_lower:
+                relevant_keywords.update(kws)
+    lines = step_text.strip().splitlines()
+    kept_steps: list[str] = []
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if i == 0:
+            first_line = line
+            if relevant_keywords:
+                if "u盘" not in relevant_keywords and "usb" not in relevant_keywords:
+                    first_line = re.sub(r"[，,]?\s*并且所有USB端口插入U盘", "", first_line)
+                    first_line = re.sub(r"[，,]?\s*所有USB端口插入U盘", "", first_line)
+            kept_steps.append(first_line)
+            continue
+        if "重复进行" in stripped:
+            kept_steps.append(line)
+            continue
+        if not relevant_keywords:
+            kept_steps.append(line)
+            continue
+        line_lower = stripped.casefold()
+        if any(kw in line_lower for kw in relevant_keywords):
+            kept_steps.append(line)
+    for idx, line in enumerate(kept_steps):
+        kept_steps[idx] = re.sub(r"^\d+[、.．]\s*", f"{idx + 1}.", line, count=1)
+    new_step_text = "\n".join(kept_steps) if kept_steps else step_text
+    if not expect_text or not relevant_keywords:
+        return new_step_text, expect_text
+    expect_lines = expect_text.strip().splitlines()
+    kept_expects: list[str] = []
+    for line in expect_lines:
+        line_lower = line.strip().casefold()
+        if any(kw in line_lower for kw in relevant_keywords):
+            kept_expects.append(line)
+        elif "重点检查" in line_lower:
+            kept_expects.append(line)
+    for idx, line in enumerate(kept_expects):
+        kept_expects[idx] = re.sub(r"^\d+[、.．]\s*", f"{idx + 1}.", line, count=1)
+    new_expect_text = "\n".join(kept_expects) if kept_expects else expect_text
+    return new_step_text, new_expect_text
+
+
 def replace_repeat_count(text: str | None, count_text: str) -> str | None:
     if not text or not count_text:
         return text
@@ -2159,18 +2246,28 @@ def rewrite_pressure_note_by_template(
 
     if row_title == "硬开关机压测":
         hard_count = extract_named_count(note, "硬开关机次数")
-        if step_text and selected_channels:
-            step_text = re.sub(r"按input键切至.*?通道", f"按input键切至{selected_channels}通道", step_text, count=1)
+        if not hard_count:
+            hard_count = extract_power_count(note)
+        channels = selected_channels or extract_channel_from_note(note)
+        if step_text and channels:
+            step_text = re.sub(r"按input键切至.*?通道", f"按input键切至{channels}通道", step_text, count=1)
         step_text = replace_repeat_count(step_text, hard_count)
+        if checks:
+            step_text, expect_text = filter_steps_by_checks(step_text, expect_text, checks)
         if expect_text and checks_text:
             expect_text = f"{expect_text}\n重点检查：{checks_text}"
         return step_text, expect_text
 
     if row_title == "软开关机压测":
         soft_count = extract_named_count(note, "软开关机次数")
-        if step_text and selected_channels:
-            step_text = re.sub(r"1\.\s*整机开机运行状态", f"1.整机切至{selected_channels}通道并保持开机运行状态", step_text, count=1)
+        if not soft_count:
+            soft_count = extract_power_count(note)
+        channels = selected_channels or extract_channel_from_note(note)
+        if step_text and channels:
+            step_text = re.sub(r"1\.\s*整机开机运行状态", f"1.整机切至{channels}通道并保持开机运行状态", step_text, count=1)
         step_text = replace_repeat_count(step_text, soft_count)
+        if checks:
+            step_text, expect_text = filter_steps_by_checks(step_text, expect_text, checks)
         if expect_text and checks_text:
             expect_text = f"{expect_text}\n重点检查：{checks_text}"
         return step_text, expect_text
@@ -2761,7 +2858,10 @@ def apply_results_to_content_sheets(wb: Workbook, task: TaskContext) -> None:
                 continue
             mapped_result = integration_sheet_result(task, ws.title)
             if not mapped_result:
-                continue
+                header_row, result_col = find_case_sheet_layout(ws)
+                if header_row is None or result_col is None:
+                    continue
+                mapped_result = normalize_result(task.result)
             if normalize_result(mapped_result) == "FAIL":
                 row_map = build_case_sheet_issue_row_map(ws, task) if has_jira_summary else {}
                 if row_map:
@@ -3868,7 +3968,8 @@ def result_is_fail(value: Any) -> bool:
 def _is_trial_category_sheet(sheet_title: str) -> bool:
     title = sheet_title.strip()
     return (
-        title in {"试产软件测试", "试产测试", "软件测试"}
+        title in {"DQE测试用例", "VSQA验货测试用例", "试产软件测试", "试产测试", "软件测试"}
+        or "软件测试用例" in title
         or "试产测试用例" in title
         or "试产软件测试" in title
         or ("试产" in title and "测试用例" in title)
@@ -4095,6 +4196,47 @@ def should_merge_trial_related_content(task: TaskContext) -> bool:
     return is_trial_report_path(task) and len(task.subtasks) > 1
 
 
+_STRUCTURAL_SHEET_NAMES = {
+    "封面", "首页", "测试大纲", "测试大纲 ", "问题清单", "测试问题点",
+    "测试问题点 ", "修订", "修订 ", "修订履历", "迭代履历", "履历", "设备清单",
+}
+
+
+def _strip_test_suffixes(text: str) -> str:
+    for suffix in ("测试用例", "用例测试", "功能测试", "测试", "用例"):
+        if text.endswith(suffix) and len(text) > len(suffix):
+            return text[:-len(suffix)]
+    return text
+
+
+def _content_sheet_has_matching_subtask(sheet_title: str, task: TaskContext) -> bool:
+    normalized = sheet_title.strip()
+    if normalized in _STRUCTURAL_SHEET_NAMES:
+        return True
+    if _is_trial_category_sheet(normalized):
+        if has_trial_content(task) or is_trial_report_path(task):
+            return True
+        trial_sheet_keywords = ("dqe", "vsqa", "验货", "软件测试", "软件用例")
+        subtask_text_all = normalize_match_text(" ".join(normalize_text(s.name) for s in task.subtasks))
+        if any(kw in subtask_text_all for kw in trial_sheet_keywords):
+            return True
+        return False
+    title_text = normalize_match_text(normalized)
+    title_core = _strip_test_suffixes(title_text)
+    for subtask in task.subtasks:
+        subtask_text = normalize_match_text(subtask.name)
+        if not subtask_text:
+            continue
+        subtask_core = _strip_test_suffixes(subtask_text)
+        if title_text in subtask_text or subtask_text in title_text:
+            return True
+        if title_core and len(title_core) >= 2 and (title_core in subtask_text or title_core in subtask_core):
+            return True
+        if subtask_core and len(subtask_core) >= 2 and (subtask_core in title_text or subtask_core in title_core):
+            return True
+    return False
+
+
 def remove_unrequested_integration_sheets(wb: Workbook, task: TaskContext) -> None:
     for sheet_name in list(wb.sheetnames):
         normalized = sheet_name.strip()
@@ -4110,6 +4252,9 @@ def remove_unrequested_integration_sheets(wb: Workbook, task: TaskContext) -> No
             remove = True
         elif "区域文件测试用例" in normalized and not has_region_file_content(task):
             remove = True
+        elif not remove and normalized not in _STRUCTURAL_SHEET_NAMES:
+            if not _content_sheet_has_matching_subtask(sheet_name, task):
+                remove = True
         if remove and normalized not in {"封面", "首页", "测试大纲", "问题清单"}:
             wb.remove(wb[sheet_name])
 

@@ -1,0 +1,23 @@
+test-output-result.py
+  33625c9712519641 129,996-1009,2103-2175,2249-2253,2255-2256,2263-2267,2269-2270,2861-2864,3971-3972,4199-4239,4255-4257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.16",
+  "base_commit_sha": "ee4ce9b930e5d03b1ec3d18f94c589325b574798",
+  "prompts": {
+    "33625c9712519641": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7f8574e7-641d-45ca-b8bd-42914c951780",
+        "model": "claude-opus-4-6"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 155,
+      "total_deletions": 10,
+      "accepted_lines": 152,
+      "overriden_lines": 0
+    }
+  }
+}

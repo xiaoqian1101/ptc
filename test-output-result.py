@@ -65,9 +65,9 @@ JIRA_BASE_URL = "https://jira.cvte.com"
 DEFAULT_JIRA_COOKIE_HEADER = os.environ.get("JIRA_COOKIE_HEADER_DEFAULT", "")
 JIRA_COOKIE_CACHE_PATH = BASE_DIR / ".jira_cookie_header.txt"
 CHROME_JIRA_COOKIE_DB_CANDIDATES = (
-    Path.home() / "Library/Application Support/Google/Chrome/Profile 1/Cookies",
     PTC_CHROME_PROFILE_DIR / "Default/Cookies",
 )
+CHROME_USER_DATA_DIR = Path.home() / "Library/Application Support/Google/Chrome"
 
 INTEGRATION_TRIAL_DIR = BASE_DIR / "试产测试报告模版"
 INTEGRATION_GUIDE_DIR = BASE_DIR / "生产测试指南模版"
@@ -1839,58 +1839,60 @@ def issue_matches_current_task(issue: IssueItem, task: TaskContext) -> bool:
     return any(token in summary_text for token in model_tokens)
 
 
+ISSUE_WEIGHTED_ALIASES: list[tuple[int, tuple[str, ...]]] = [
+    (12, ("edid", "版本标识", "monitorname")),
+    (6, ("版本信息", "软件版本")),
+    (2, ("softwareinformation", "软件信息")),
+    (8, ("遥控器", "remote")),
+    (8, ("rs232", "串口")),
+    (8, ("网口", "lanin", "lanout", "rj45", "一网通")),
+    (8, ("wifi", "wi-fi", "无线网")),
+    (8, ("蓝牙", "bluetooth")),
+    (8, ("白平衡", "whitebalance")),
+    (8, ("批注", "writeaway")),
+    (8, ("触摸", "touch")),
+    (8, ("logo", "开机logo")),
+    (8, ("升级", "ota", "upgrade")),
+    (10, ("cec", "透传", "hdmiwithonewire", "onewire")),
+    (12, ("ssp",)),
+    (8, ("传屏", "传屏器", "屏幕投射")),
+    (8, ("投屏", "投屏器")),
+    (6, ("benq",)),
+    (8, ("不出图", "无画面", "无图", "不显示", "黑屏")),
+    (4, ("dvd",)),
+    (2, ("开关机", "重启", "reboot")),
+    (2, ("vga",)),
+    (6, ("typea", "type-a", "type_a")),
+    (2, ("typec", "type-c", "usbc", "usb-c")),
+    (2, ("hdmi2",)),
+    (2, ("hdmi3",)),
+    (1, ("hdmi",)),
+    (10, ("色温", "colortemperature", "colortemperate")),
+    (8, ("暖色", "warm", "warn")),
+    (8, ("冷色", "cool")),
+    (6, ("亮度", "brightness", "backlight")),
+    (6, ("对比度", "contrast")),
+    (6, ("音量", "volume")),
+    (6, ("静音", "mute")),
+    (6, ("分辨率", "resolution")),
+    (6, ("待机", "standby")),
+    (6, ("功耗", "powerconsumption")),
+    (6, ("信号源", "source", "input")),
+    (6, ("osd", "osd菜单", "菜单")),
+    (6, ("定时", "timer", "关机定时", "sleeptimer")),
+    (6, ("lan", "网络", "network")),
+    (6, ("usb", "u盘")),
+    (6, ("音频", "audio", "speaker", "喇叭")),
+    (6, ("光感", "lightsensor", "环境光")),
+    (6, ("display", "显示")),
+]
+
+
 def issue_case_match_score(issue_text: str, row_text: str) -> int:
     if not issue_text or not row_text:
         return 0
     score = 0
-    weighted_aliases = [
-        (12, ("edid", "版本标识", "monitorname")),
-        (6, ("版本信息", "软件版本")),
-        (2, ("softwareinformation", "软件信息")),
-        (8, ("遥控器", "remote")),
-        (8, ("rs232", "串口")),
-        (8, ("网口", "lanin", "lanout", "rj45", "一网通")),
-        (8, ("wifi", "wi-fi", "无线网")),
-        (8, ("蓝牙", "bluetooth")),
-        (8, ("白平衡", "whitebalance")),
-        (8, ("批注", "writeaway")),
-        (8, ("触摸", "touch")),
-        (8, ("logo", "开机logo")),
-        (8, ("升级", "ota", "upgrade")),
-        (10, ("cec", "透传", "hdmiwithonewire", "onewire")),
-        (12, ("ssp",)),
-        (8, ("传屏", "传屏器", "屏幕投射")),
-        (8, ("投屏", "投屏器")),
-        (6, ("benq",)),
-        (8, ("不出图", "无画面", "无图", "不显示", "黑屏")),
-        (4, ("dvd",)),
-        (2, ("开关机", "重启", "reboot")),
-        (2, ("vga",)),
-        (6, ("typea", "type-a", "type_a")),
-        (2, ("typec", "type-c", "usbc", "usb-c")),
-        (2, ("hdmi2",)),
-        (2, ("hdmi3",)),
-        (1, ("hdmi",)),
-        (10, ("色温", "colortemperature", "colortemperate")),
-        (8, ("暖色", "warm", "warn")),
-        (8, ("冷色", "cool")),
-        (6, ("亮度", "brightness", "backlight")),
-        (6, ("对比度", "contrast")),
-        (6, ("音量", "volume")),
-        (6, ("静音", "mute")),
-        (6, ("分辨率", "resolution")),
-        (6, ("待机", "standby")),
-        (6, ("功耗", "powerconsumption")),
-        (6, ("信号源", "source", "input")),
-        (6, ("osd", "osd菜单", "菜单")),
-        (6, ("定时", "timer", "关机定时", "sleeptimer")),
-        (6, ("lan", "网络", "network")),
-        (6, ("usb", "u盘")),
-        (6, ("音频", "audio", "speaker", "喇叭")),
-        (6, ("光感", "lightsensor", "环境光")),
-        (6, ("display", "显示")),
-    ]
-    for weight, aliases in weighted_aliases:
+    for weight, aliases in ISSUE_WEIGHTED_ALIASES:
         if any(alias in issue_text for alias in aliases) and any(alias in row_text for alias in aliases):
             score += weight
     if issue_text in row_text or row_text in issue_text:
@@ -1936,20 +1938,39 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
 
     result: dict[int, set[str]] = {}
     for issue_text in task_issue_search_texts(task):
-        best_score = 0
-        best_rows: list[int] = []
-        for row in data_rows:
-            score = issue_case_match_score(issue_text, row_texts[row])
-            if score > best_score:
-                best_score = score
-                best_rows = [row]
-            elif score == best_score and score > 0:
-                best_rows.append(row)
-        if best_score < 6:
+        scored = [(issue_case_match_score(issue_text, row_texts[row]), row) for row in data_rows]
+        scored.sort(key=lambda x: -x[0])
+        if not scored or scored[0][0] < 6:
             continue
-        if len(best_rows) > 2:
-            continue
-        for row in best_rows:
+
+        # Gap-based filter: keep the top group only when there is a clear score drop-off.
+        top_score = scored[0][0]
+        cut = 1
+        while cut < len(scored) and scored[cut][0] == top_score:
+            cut += 1
+        while cut < len(scored):
+            gap_abs = scored[cut - 1][0] - scored[cut][0]
+            gap_rel = gap_abs / max(scored[0][0], 1)
+            if gap_abs >= 4 or gap_rel >= 0.25:
+                break
+            cut += 1
+        candidates = [row for sc, row in scored[:cut] if sc >= 6]
+
+        # Tie-breaker: when multiple rows share the same score, prefer rows whose
+        # weighted-alias contribution is more specific (higher single-keyword weight).
+        if len(candidates) > 2:
+            def _max_alias_weight(row: int) -> int:
+                rt = row_texts[row]
+                return max(
+                    (w for w, aliases in ISSUE_WEIGHTED_ALIASES
+                     if any(a in issue_text for a in aliases) and any(a in rt for a in aliases)),
+                    default=0,
+                )
+
+            best_weight = max(_max_alias_weight(r) for r in candidates)
+            candidates = [r for r in candidates if _max_alias_weight(r) >= best_weight]
+
+        for row in candidates:
             result.setdefault(row, set()).add(issue_text)
 
     return {row: sorted(refs) for row, refs in result.items()}
@@ -3040,11 +3061,23 @@ def compact_error_excerpt(text: str, limit: int = 160) -> str:
 def chrome_cookie_db_candidates() -> list[Path]:
     seen: set[Path] = set()
     candidates: list[Path] = []
+
+    def _add(path: Path) -> None:
+        if path not in seen:
+            seen.add(path)
+            candidates.append(path)
+
+    # Auto-discover all Chrome profiles (Default, Profile 1, Profile 2, …)
+    if CHROME_USER_DATA_DIR.is_dir():
+        for profile_dir in sorted(CHROME_USER_DATA_DIR.iterdir()):
+            cookie_db = profile_dir / "Cookies"
+            if cookie_db.is_file():
+                _add(cookie_db)
+
+    # Fallback / embedded Chrome profiles (e.g. PTC chrome_data)
     for path in CHROME_JIRA_COOKIE_DB_CANDIDATES:
-        if path in seen:
-            continue
-        seen.add(path)
-        candidates.append(path)
+        _add(path)
+
     return candidates
 
 

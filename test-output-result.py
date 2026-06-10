@@ -405,8 +405,29 @@ def explicit_family_tokens(value: str | None) -> set[str]:
     return set(re.findall(r"\b[A-Z]{2,}(?:XX)?\d{2}(?:-[A-Z0-9]+)?\b", text))
 
 
+# \u5ba2\u6237\u540d\u5173\u952e\u5b57\uff1a\u6a21\u7248\u6587\u4ef6\u540d\u6216\u4efb\u52a1\u540d\u4e2d\u5305\u542b\u8fd9\u4e9b\u8bcd\u65f6\uff0c\u7528\u4e8e\u5ba2\u6237\u5339\u914d
+_CUSTOMER_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "viewsonic": ("viewsonic", "\u4f18\u6d3e"),
+    "benq": ("benq",),
+    "nec": ("nec", "ntxxnd"),
+    "lumien": ("lumien",),
+    "ek": ("ekxxwa", "ek-"),
+}
+
+
+def extract_task_customer(task_text: str) -> set[str]:
+    """\u4ece\u4efb\u52a1\u6587\u672c\u4e2d\u63d0\u53d6\u5339\u914d\u7684\u5ba2\u6237\u540d\u96c6\u5408\u3002"""
+    text = task_text.casefold()
+    matched: set[str] = set()
+    for customer, aliases in _CUSTOMER_KEYWORDS.items():
+        if any(alias in text for alias in aliases):
+            matched.add(customer)
+    return matched
+
+
 def score_template(path: Path, task: TaskContext) -> int:
     haystack = f"{path.name.casefold()} {path.stem.casefold()}"
+    task_text = f"{task.task_name} {task.product_model} {task.actual_model or ''}"
     score = 0
     strong_tokens: set[str] = set()
     strong_tokens.update(product_family_tokens(task.product_model))
@@ -431,6 +452,15 @@ def score_template(path: Path, task: TaskContext) -> int:
         token = token.strip()
         if token and token in haystack:
             score += max(1, len(token))
+
+    # \u5ba2\u6237\u540d\u5339\u914d\uff1a\u6a21\u7248\u5e26\u5ba2\u6237\u540d\u4f46\u4efb\u52a1\u4e0d\u5e26 \u2192 \u91cd\u7f5a\uff1b\u53cc\u65b9\u5339\u914d \u2192 \u52a0\u5206
+    template_customers = extract_task_customer(haystack)
+    task_customers = extract_task_customer(task_text)
+    for cust in template_customers:
+        if cust in task_customers:
+            score += 500  # \u5ba2\u6237\u5339\u914d\u52a0\u5206
+        else:
+            score -= 1000  # \u5ba2\u6237\u4e0d\u5339\u914d\u91cd\u7f5a
     return score
 
 

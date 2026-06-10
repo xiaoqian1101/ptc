@@ -352,6 +352,9 @@ def any_subtask_matches(subtasks: list[SubTask], keywords: tuple[str, ...]) -> b
 
 _ALL_KNOWN_SUBTASK_KEYWORDS = PID_KEYWORDS + REGION_FILE_KEYWORDS + GUIDE_KEYWORDS + TRIAL_KEYWORDS + MODULE_KEYWORDS + PROJECT_ID_KEYWORDS
 
+# 单个 Jira 缺陷最多映射到的测试用例行数，防止泛词 alias 导致大面积误匹配
+MAX_ISSUE_ROW_MAPPINGS = 3
+
 
 def _is_recognized_subtask(name: str) -> bool:
     lowered = name.casefold()
@@ -1999,6 +2002,11 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
 
             best_weight = max(_max_alias_weight(r) for r in candidates)
             candidates = [r for r in candidates if _max_alias_weight(r) >= best_weight]
+
+        # Hard cap: a single Jira issue maps to at most MAX_ISSUE_ROW_MAPPINGS rows,
+        # preventing generic aliases (e.g. "菜单") from flooding the sheet.
+        if len(candidates) > MAX_ISSUE_ROW_MAPPINGS:
+            candidates = candidates[:MAX_ISSUE_ROW_MAPPINGS]
 
         for row in candidates:
             result.setdefault(row, set()).add(issue_text)

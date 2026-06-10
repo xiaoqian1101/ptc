@@ -1,0 +1,24 @@
+test-output-result.py
+  2c00426ec1b0f0d8 70,1842-1890,1895,1941-1943,1945-1973,3064-3077,3079-3080
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.0",
+  "base_commit_sha": "92beaa8cb53a05fda4a4926eac2e4f3dd8d87020",
+  "prompts": {
+    "2c00426ec1b0f0d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d77a3706-f736-4b4f-a980-89725ce0f77b",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 102,
+      "total_deletions": 69,
+      "accepted_lines": 99,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/d579152b48f92ace154bf46a0abbdb452d2542308b73940a524b4dd61c3afb34"
+    }
+  }
+}

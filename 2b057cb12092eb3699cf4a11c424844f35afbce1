@@ -1,0 +1,24 @@
+test-output-result.py
+  2c00426ec1b0f0d8 2895-2896
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.0",
+  "base_commit_sha": "2b057cb12092eb3699cf4a11c424844f35afbce1",
+  "prompts": {
+    "2c00426ec1b0f0d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d77a3706-f736-4b4f-a980-89725ce0f77b",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 0,
+      "accepted_lines": 2,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/cba22104c07784e9cd5e7643496f40123c59ebc3c2e5db6d10a0b20cc2567ef7"
+    }
+  }
+}

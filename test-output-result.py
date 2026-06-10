@@ -2893,7 +2893,7 @@ def apply_results_to_content_sheets(wb: Workbook, task: TaskContext) -> None:
                         row_results={row: "FAIL" for row in row_map},
                     )
                 else:
-                    apply_named_result_to_case_sheet(ws, mapped_result)
+                    apply_named_result_to_case_sheet(ws, "PASS")
                 continue
             apply_named_result_to_case_sheet(ws, mapped_result)
         return

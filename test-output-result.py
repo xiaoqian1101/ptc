@@ -1911,7 +1911,7 @@ ISSUE_WEIGHTED_ALIASES: list[tuple[int, tuple[str, ...]]] = [
     (6, ("待机", "standby")),
     (6, ("功耗", "powerconsumption")),
     (6, ("信号源", "source", "input")),
-    (6, ("osd", "osd菜单", "菜单")),
+    (6, ("osd", "osd菜单")),
     (6, ("定时", "timer", "关机定时", "sleeptimer")),
     (6, ("lan", "网络", "network")),
     (6, ("usb", "u盘")),
@@ -1930,22 +1930,6 @@ def issue_case_match_score(issue_text: str, row_text: str) -> int:
             score += weight
     if issue_text in row_text or row_text in issue_text:
         score += 6
-
-    # 额外加分：若 issue 文本与用例行中存在较多相同的词片段，则按片段数量赋分（每片段 2 分，最多 6 分）
-    try:
-        issue_tokens = re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]{2,}", issue_text)
-        cjk_bigrams = [issue_text[i:i+2] for i in range(len(issue_text) - 1)
-                        if '\u4e00' <= issue_text[i] <= '\u9fff' and '\u4e00' <= issue_text[i+1] <= '\u9fff']
-        all_fragments = issue_tokens + cjk_bigrams
-        seen: set[str] = set()
-        common = 0
-        for t in all_fragments:
-            if len(t) > 1 and t not in seen and t in row_text:
-                seen.add(t)
-                common += 1
-        score += min(common * 2, 12)
-    except Exception:
-        pass
     return score
 
 
@@ -2002,11 +1986,6 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
 
             best_weight = max(_max_alias_weight(r) for r in candidates)
             candidates = [r for r in candidates if _max_alias_weight(r) >= best_weight]
-
-        # Hard cap: a single Jira issue maps to at most MAX_ISSUE_ROW_MAPPINGS rows,
-        # preventing generic aliases (e.g. "菜单") from flooding the sheet.
-        if len(candidates) > MAX_ISSUE_ROW_MAPPINGS:
-            candidates = candidates[:MAX_ISSUE_ROW_MAPPINGS]
 
         for row in candidates:
             result.setdefault(row, set()).add(issue_text)

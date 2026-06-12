@@ -410,7 +410,7 @@ def explicit_family_tokens(value: str | None) -> set[str]:
 
 # \u5ba2\u6237\u540d\u5173\u952e\u5b57\uff1a\u6a21\u7248\u6587\u4ef6\u540d\u6216\u4efb\u52a1\u540d\u4e2d\u5305\u542b\u8fd9\u4e9b\u8bcd\u65f6\uff0c\u7528\u4e8e\u5ba2\u6237\u5339\u914d
 _CUSTOMER_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "viewsonic": ("viewsonic", "\u4f18\u6d3e"),
+    "viewsonic": ("viewsonic", "\u4f18\u6d3e", "\u3010vs\u3011", "[vs]"),
     "benq": ("benq",),
     "nec": ("nec", "ntxxnd"),
     "lumien": ("lumien",),
@@ -574,6 +574,28 @@ def build_route_decision(task: TaskContext) -> RouteDecision:
         )
 
     if pid_or_guide_only(subtasks):
+        # 检查任务名型号是否匹配试产模板（如 IFP41 匹配 ViewSonic_IFP35&41）
+        task_text_lower = f"{task.task_name} {task.product_model} {task.actual_model or ''}".casefold()
+        has_trial_model_match = bool(re.search(r"ifp\d+|cgxx\w+", task_text_lower))
+        if has_trial_model_match:
+            notes.append("子任务为 PID/指南，但任务名型号匹配试产模板，同时检索试产模板目录")
+            trial_template = pick_best_template(INTEGRATION_TRIAL_DIR, task, TRIAL_FALLBACK_TEMPLATE)
+            return RouteDecision(
+                kind="integration_trial_lt3",
+                template_paths=[
+                    str(INTEGRATION_TRIAL_DIR),
+                    str(INTEGRATION_GUIDE_DIR),
+                    str(INTEGRATION_PID_DIR),
+                ],
+                template_candidates=[
+                    str(trial_template),
+                    str(GUIDE_TEMPLATE) if GUIDE_TEMPLATE.exists() else "",
+                    str(PID_TEMPLATE) if PID_TEMPLATE.exists() else "",
+                    str(pick_region_file_template(task)) if has_region_file else "",
+                ],
+                template_hint="PID/指南任务但任务名型号匹配试产模板，使用试产模板",
+                notes=notes,
+            )
         notes.append("子任务只包含 生产测试指南 / PID / 区域文件，禁止误检索试产模板")
         return RouteDecision(
             kind="integration_pid_guide_only",
@@ -1768,6 +1790,7 @@ def integration_sheet_result(task: TaskContext, sheet_title: str) -> str | None:
         or "软件测试用例" in title
         or "试产测试用例" in title
         or "试产软件测试" in title
+        or "验货测试用例" in title
         or ("试产" in title and "测试用例" in title)
         or ("试产" in title and "测试" in title and "大纲" not in title and "问题" not in title)
     ):
@@ -4024,6 +4047,7 @@ def _is_trial_category_sheet(sheet_title: str) -> bool:
         or "软件测试用例" in title
         or "试产测试用例" in title
         or "试产软件测试" in title
+        or "验货测试用例" in title
         or ("试产" in title and "测试用例" in title)
         or ("试产" in title and "测试" in title and "大纲" not in title and "问题" not in title)
     )
@@ -4267,6 +4291,10 @@ def _content_sheet_has_matching_subtask(sheet_title: str, task: TaskContext) -> 
         return True
     if _is_trial_category_sheet(normalized):
         if has_trial_content(task) or is_trial_report_path(task):
+            return True
+        # 任务名型号匹配试产模板时（如 IFP41、CGXXVT），保留试产类别 sheet
+        task_text_lower = f"{task.task_name} {task.product_model} {task.actual_model or ''}".casefold()
+        if re.search(r"ifp\d+|cgxx\w+", task_text_lower):
             return True
         trial_sheet_keywords = ("dqe", "vsqa", "验货", "软件测试", "软件用例")
         subtask_text_all = normalize_match_text(" ".join(normalize_text(s.name) for s in task.subtasks))

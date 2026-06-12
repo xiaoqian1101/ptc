@@ -83,6 +83,7 @@ TEMPLATE_REFRESH_POLICY = "每次生成均从模板目录重新扫描并读取�
 COMPATIBILITY_TEMPLATE = COMPATIBILITY_DIR / "兼容性测试报告-PASS-20260409.xlsx"
 PRESSURE_TEMPLATE = PRESSURE_DIR / "压力测试报告_FAIL_20250320.xlsx"
 PID_TEMPLATE = INTEGRATION_PID_DIR / "量产PID测试--PASS.xlsx"
+PROJECT_ID_PID_TEMPLATE = INTEGRATION_PID_DIR / "海外_ project ID 测试用例 V1.1-20251009.xlsx"
 GUIDE_TEMPLATE = INTEGRATION_GUIDE_DIR / "生产指南测试报告模板_试产.xlsx"
 
 VERSION_IMAGE_RANGE = "A3:F4"
@@ -574,35 +575,13 @@ def build_route_decision(task: TaskContext) -> RouteDecision:
         )
 
     if pid_or_guide_only(subtasks):
-        # 检查任务名型号是否匹配试产模板（如 IFP41 匹配 ViewSonic_IFP35&41）
-        task_text_lower = f"{task.task_name} {task.product_model} {task.actual_model or ''}".casefold()
-        has_trial_model_match = bool(re.search(r"ifp\d+|cgxx\w+", task_text_lower))
-        if has_trial_model_match:
-            notes.append("子任务为 PID/指南，但任务名型号匹配试产模板，同时检索试产模板目录")
-            trial_template = pick_best_template(INTEGRATION_TRIAL_DIR, task, TRIAL_FALLBACK_TEMPLATE)
-            return RouteDecision(
-                kind="integration_trial_lt3",
-                template_paths=[
-                    str(INTEGRATION_TRIAL_DIR),
-                    str(INTEGRATION_GUIDE_DIR),
-                    str(INTEGRATION_PID_DIR),
-                ],
-                template_candidates=[
-                    str(trial_template),
-                    str(GUIDE_TEMPLATE) if GUIDE_TEMPLATE.exists() else "",
-                    str(PID_TEMPLATE) if PID_TEMPLATE.exists() else "",
-                    str(pick_region_file_template(task)) if has_region_file else "",
-                ],
-                template_hint="PID/指南任务但任务名型号匹配试产模板，使用试产模板",
-                notes=notes,
-            )
         notes.append("子任务只包含 生产测试指南 / PID / 区域文件，禁止误检索试产模板")
         return RouteDecision(
             kind="integration_pid_guide_only",
             template_paths=[str(INTEGRATION_GUIDE_DIR), str(INTEGRATION_PID_DIR)],
             template_candidates=[
                 str(GUIDE_TEMPLATE) if GUIDE_TEMPLATE.exists() else "",
-                str(PID_TEMPLATE) if PID_TEMPLATE.exists() else "",
+                str(pick_pid_template(task)) if pick_pid_template(task).exists() else "",
                 str(pick_region_file_template(task)) if has_region_file else "",
             ],
             template_hint="生产指南 / PID 纯组合任务",
@@ -634,7 +613,7 @@ def build_route_decision(task: TaskContext) -> RouteDecision:
             template_candidates=[
                 str(trial_template),
                 str(GUIDE_TEMPLATE) if GUIDE_TEMPLATE.exists() else "",
-                str(PID_TEMPLATE) if PID_TEMPLATE.exists() else "",
+                str(pick_pid_template(task)) if pick_pid_template(task).exists() else "",
                 str(pick_region_file_template(task)) if has_region_file else "",
                 str(pick_best_template(INTEGRATION_PROJECT_DIR, task)) if has_project_id else "",
             ],
@@ -660,7 +639,7 @@ def build_route_decision(task: TaskContext) -> RouteDecision:
         template_candidates.append(str(GUIDE_TEMPLATE) if GUIDE_TEMPLATE.exists() else "")
     if has_pid:
         template_paths.append(str(INTEGRATION_PID_DIR))
-        template_candidates.append(str(PID_TEMPLATE) if PID_TEMPLATE.exists() else "")
+        template_candidates.append(str(pick_pid_template(task)) if pick_pid_template(task).exists() else "")
     if has_region_file:
         template_paths.append(str(INTEGRATION_PID_DIR))
         template_candidates.append(str(pick_region_file_template(task)))
@@ -4238,6 +4217,22 @@ def create_execution_plan(task: TaskContext, decision: RouteDecision) -> dict[st
 
 def has_pid_content(task: TaskContext) -> bool:
     return any_subtask_matches(task.subtasks, PID_KEYWORDS)
+
+
+def has_project_id_pid_content(task: TaskContext) -> bool:
+    """检查子任务是否包含 Project ID 相关内容（用于选择 Project ID PID 模板）。"""
+    subtask_text = " ".join(normalize_text(s.name) for s in task.subtasks).casefold()
+    return "project id" in subtask_text or "projectid" in subtask_text
+
+
+def pick_pid_template(task: TaskContext) -> Path:
+    """根据子任务类型选择 PID 模板：
+    - Project ID 相关 → 海外_project ID 测试用例 V1.1-20251009.xlsx
+    - PID 差异/PID 测试等 → 量产 PID 测试--PASS.xlsx（默认）
+    """
+    if has_project_id_pid_content(task) and PROJECT_ID_PID_TEMPLATE.exists():
+        return PROJECT_ID_PID_TEMPLATE
+    return PID_TEMPLATE
 
 
 def has_region_file_content(task: TaskContext) -> bool:

@@ -1852,6 +1852,18 @@ def case_row_search_text(ws: Any, row: int, result_col: int) -> str:
     return normalize_match_text(" ".join(parts))
 
 
+def case_row_title_text(ws: Any, row: int, result_col: int) -> str:
+    """只取用例标题列（col 4）的文本，用于 Jira 映射时减少步骤文本带来的泛词误匹配。"""
+    title = normalize_text(ws.cell(row, 4).value) if ws.max_column >= 4 else ""
+    # 补充 col 2-3（文件编号、测试类别）以提供更多上下文
+    extra = " ".join(
+        normalize_text(ws.cell(row, col).value)
+        for col in range(2, min(4, result_col))
+        if normalize_text(ws.cell(row, col).value)
+    )
+    return normalize_match_text(f"{title} {extra}".strip())
+
+
 def issue_search_text(issue: IssueItem) -> str:
     summary = normalize_text(issue.summary)
     if summary:
@@ -1957,7 +1969,7 @@ ISSUE_WEIGHTED_ALIASES: list[tuple[int, tuple[str, ...]]] = [
     (2, ("typec", "type-c", "usbc", "usb-c")),
     (2, ("hdmi2",)),
     (2, ("hdmi3",)),
-    (1, ("hdmi",)),
+    (6, ("hdmi",)),  # 提高权重：从 1 → 6，HDMI 是具体接口类型，不应太泛
     (10, ("色温", "colortemperature", "colortemperate")),
     (8, ("暖色", "warm", "warn")),
     (8, ("冷色", "cool")),
@@ -1968,14 +1980,15 @@ ISSUE_WEIGHTED_ALIASES: list[tuple[int, tuple[str, ...]]] = [
     (6, ("分辨率", "resolution")),
     (6, ("待机", "standby")),
     (6, ("功耗", "powerconsumption")),
-    (6, ("信号源", "source", "input")),
+    # 去掉泛词 "信号源/source/input"——"input" 在英文步骤描述中太常见
+    # (6, ("信号源", "source", "input")),
+    (6, ("信号源",)),
     (6, ("osd", "osd菜单")),
     (6, ("定时", "timer", "关机定时", "sleeptimer")),
     (6, ("lan", "网络", "network")),
     (6, ("usb", "u盘")),
     (6, ("音频", "audio", "speaker", "喇叭")),
     (6, ("光感", "lightsensor", "环境光")),
-    (6, ("display", "显示")),
 ]
 
 
@@ -2007,8 +2020,9 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
     if not data_rows:
         return {}
 
+    # 用标题文本匹配（不含步骤正文），避免泛词在几百字步骤中大面积误匹配
     row_texts: dict[int, str] = {
-        row: case_row_search_text(ws, row, result_col) for row in data_rows
+        row: case_row_title_text(ws, row, result_col) for row in data_rows
     }
 
     result: dict[int, set[str]] = {}
@@ -2031,9 +2045,8 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
             cut += 1
         candidates = [row for sc, row in scored[:cut] if sc >= 6]
 
-        # Tie-breaker: when multiple rows share the same score, prefer rows whose
-        # weighted-alias contribution is more specific (higher single-keyword weight).
-        if len(candidates) > 2:
+        # 硬性上限：单个 Jira 缺陷最多映射到 MAX_ISSUE_ROW_MAPPINGS 行
+        if len(candidates) > MAX_ISSUE_ROW_MAPPINGS:
             def _max_alias_weight(row: int) -> int:
                 rt = row_texts[row]
                 return max(
@@ -2041,9 +2054,8 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
                      if any(a in issue_text for a in aliases) and any(a in rt for a in aliases)),
                     default=0,
                 )
-
-            best_weight = max(_max_alias_weight(r) for r in candidates)
-            candidates = [r for r in candidates if _max_alias_weight(r) >= best_weight]
+            candidates.sort(key=lambda r: (-_max_alias_weight(r), r))
+            candidates = candidates[:MAX_ISSUE_ROW_MAPPINGS]
 
         for row in candidates:
             result.setdefault(row, set()).add(issue_text)
@@ -2066,8 +2078,6 @@ def issue_reference_tokens(task: TaskContext) -> list[str]:
 
 def apply_issue_refs_to_case_sheet(ws: Any, row_map: dict[int, list[str]], task: TaskContext) -> None:
     if not row_map:
-        return
-    if is_trial_report_path(task):
         return
     header_row, _ = find_case_sheet_layout(ws)
     if header_row is None:
@@ -4178,7 +4188,6 @@ def verify_generated_report(output_path: Path, task: TaskContext) -> None:
     verify_version_image_placed(wb, task)
     verify_issue_sheet_url(wb, task)
     verify_trial_fail_mappings(wb, task)
-    verify_remark_columns_blank(wb, task)
 
 
 def finish_generated_report(output_path: Path, task: TaskContext) -> Path:
@@ -4241,14 +4250,14 @@ def generate_trial_report(task: TaskContext, template: Path) -> Path:
             place_version_image(outline_ws, Path(task.version_image))
     if issue_ws is not None:
         write_trial_issue_url_sheet(issue_ws, task)
+    # 先清空模板中的旧备注数据，再写入 Jira 映射（顺序不能反，否则映射会被清空）
+    clear_remark_data_columns(wb)
     apply_results_to_content_sheets(wb, task)
     sync_workbook_header_fields(wb, task, file_no)
     if outline_ws is not None:
         set_if_present(outline_ws, "C6", trial_stage_text(task))
     remove_unrequested_integration_sheets(wb, task)
-    clear_remark_data_columns(wb)
     remove_generated_history_sheet(wb)
-    clear_remark_data_columns(wb)
 
     output_name = f"{actual_model}_试产测试报告_{normalize_result(task.result)}_{date_token(task.date_value)}.xlsx"
     output_path = build_output_path(task, output_name)
@@ -6027,26 +6036,68 @@ def upload_report_via_browser(
 
         # Step 9: 等待并验证上传结果
         print("等待上传完成并验证...")
-        time.sleep(5)
 
-        # 检查页面可见文本中的成功/失败提示（不用 page_source，因为 JS 代码里到处都是 success/error）
+        # 轮询等待上传对话框关闭或出现成功/失败提示（服务器处理可能需要 10~30 秒）
+        upload_done = False
+        upload_error = ""
+        deadline = time.time() + 60  # 最多等 60 秒
+        while time.time() < deadline:
+            try:
+                # 检查对话框是否还存在
+                dialog = driver.find_elements(By.XPATH, "//*[contains(@class, 'modal') or contains(@class, 'dialog') or contains(@class, 'el-dialog')]//*[contains(text(), '上传测试报告')]")
+                if not dialog:
+                    upload_done = True
+                    break
+
+                # 检查对话框内是否有成功/失败提示
+                dialog_text = driver.execute_script("""
+                    var dialogs = document.querySelectorAll('.el-dialog, .modal, [role=dialog]');
+                    for (var d of dialogs) {
+                        if (d.innerText.includes('上传测试报告')) return d.innerText;
+                    }
+                    return '';
+                """)
+                if any(kw in str(dialog_text) for kw in ("已提交", "上传成功", "提交成功", "上传完成")):
+                    upload_done = True
+                    break
+                if any(kw in str(dialog_text) for kw in ("失败", "错误", "不能为空", "请选择")):
+                    upload_error = str(dialog_text)[:200]
+                    upload_done = True
+                    break
+
+                # "上传中"状态继续等待
+                if "上传中" in str(dialog_text):
+                    time.sleep(2)
+                    continue
+
+                # 如果对话框存在但没有"上传中"也没有成功/失败，可能已经处理完了
+                upload_done = True
+                break
+            except Exception:
+                time.sleep(2)
+
+        if not upload_done:
+            print("警告: 等待上传完成超时（60 秒）")
+
+        time.sleep(2)  # 额外等待确保页面稳定
+
+        # 检查页面可见文本中的成功/失败提示
         try:
             visible_text = driver.find_element(By.TAG_NAME, "body").text
         except Exception:
             visible_text = ""
 
-        # 成功提示：必须是页面上可见的中文提示，不能是 JS 变量名
-        success_indicators = ["已提交", "上传成功", "提交成功", "上传完成"]
-        upload_success = any(indicator in visible_text for indicator in success_indicators)
+        # 成功提示：PTC 上传成功后页面顶部 toast 显示 "上传测试报告成功，等待审核"
+        upload_success = "成功" in visible_text and ("上传" in visible_text or "提交" in visible_text)
 
-        # 也检查是否有可见的错误提示
+        # 错误提示（包括轮询期间捕获的对话框内错误）
         error_indicators = ["请选择", "不能为空", "请填写", "验证失败"]
-        has_error = any(indicator in visible_text for indicator in error_indicators)
+        has_error = any(indicator in visible_text for indicator in error_indicators) or bool(upload_error)
 
         if upload_success and not has_error:
             result = {"success": True, "status": "已提交", "message": "报告已成功上传并提交"}
         elif has_error:
-            error_msg = "; ".join(ind for ind in error_indicators if ind in visible_text)
+            error_msg = upload_error or "; ".join(ind for ind in error_indicators if ind in visible_text)
             result = {
                 "success": False,
                 "status": "上传失败",
@@ -6130,6 +6181,8 @@ def run_generate(task: TaskContext) -> Path:
                     sanitize_pid_case_sheet(merged_case_ws)
             if has_region_file_content(task):
                 merge_region_file_content_sheets(wb, task)
+            # 先清空旧备注，再写入 Jira 映射
+            clear_remark_data_columns(wb)
             apply_results_to_content_sheets(wb, task)
             sync_workbook_header_fields(wb, task, f"{task.actual_model or task.product_model}-01")
             outline_ws = get_sheet(wb, "测试大纲", "测试大纲 ")
@@ -6139,9 +6192,7 @@ def run_generate(task: TaskContext) -> Path:
             if issue_ws is not None:
                 write_trial_issue_url_sheet(issue_ws, task)
             remove_unrequested_integration_sheets(wb, task)
-            clear_remark_data_columns(wb)
             remove_generated_history_sheet(wb)
-            clear_remark_data_columns(wb)
             wb.save(output_path)
         return finish_generated_report(output_path, task)
 
@@ -6163,6 +6214,8 @@ def run_generate(task: TaskContext) -> Path:
                 sanitize_pid_case_sheet(merged_case_ws)
         if should_merge_trial_related_content(task) and has_region_file_content(task):
             merge_region_file_content_sheets(wb, task)
+        # 先清空旧备注，再写入 Jira 映射
+        clear_remark_data_columns(wb)
         apply_results_to_content_sheets(wb, task)
         sync_workbook_header_fields(wb, task, f"{task.actual_model or task.product_model}-01")
         if is_trial_report_path(task):
@@ -6173,9 +6226,7 @@ def run_generate(task: TaskContext) -> Path:
             if issue_ws is not None:
                 write_trial_issue_url_sheet(issue_ws, task)
             remove_unrequested_integration_sheets(wb, task)
-            clear_remark_data_columns(wb)
             remove_generated_history_sheet(wb)
-            clear_remark_data_columns(wb)
             wb.save(output_path)
         return finish_generated_report(output_path, task)
 

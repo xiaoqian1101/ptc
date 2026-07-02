@@ -1,0 +1,38 @@
+test-output-result.py
+  b4e8db57b820ae02 5372-5378,6353-6359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.3",
+  "base_commit_sha": "f78240e27ddcd6a87325061f37263d4ae2ad65a6",
+  "prompts": {
+    "2c00426ec1b0f0d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d77a3706-f736-4b4f-a980-89725ce0f77b",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 11192,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/6d1efc82cf11a188e23f5dced5e8a4fde152400b0c248d49bb6b4af1dc2ba922"
+    },
+    "b4e8db57b820ae02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7623bbd-14f5-46d7-bf98-ccbc12cca85d",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 14,
+      "total_deletions": 0,
+      "accepted_lines": 14,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/b64ff55d830ac4049c629a2aefb27c8614d79b096a83658b4dc14becab300b3d"
+    }
+  }
+}

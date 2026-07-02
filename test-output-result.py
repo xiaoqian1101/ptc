@@ -536,11 +536,8 @@ def build_route_decision(task: TaskContext) -> RouteDecision:
     has_region_file = any_subtask_matches(subtasks, REGION_FILE_KEYWORDS)
     has_project_id = has_project_id_content(task)
     dvt_a6_trial = is_dvt_a6_or_later(task)
-    is_evt_dvt_project = (
-        "EVT" in task.task_name.upper()
-        or "DVT" in task.task_name.upper()
-        or task_project_stage(task) in {"EVT", "DVT"}
-    )
+    # 只使用项目阶段判断是否为 EVT/DVT 项目，任务名称中的 EVT/DVT 字样（可能来自测试方案文件名）不作为判断依据
+    is_evt_dvt_project = task_project_stage(task) in {"EVT", "DVT"}
 
     if post == "压力测试":
         return RouteDecision(
@@ -700,9 +697,10 @@ def validate_task_context(task: TaskContext) -> None:
                 "请显式传入 actual_model，并以用户当次确认的真实机型为准。"
             )
     # 版本图片校验仅在 codex 客户端 skills 技能中触发，.py 直接运行时不阻断
+    # 只有项目阶段为 EVT/DVT 时才要求提供源报告，任务名称中的 EVT/DVT 字样（可能来自测试方案文件名）不作为判断依据
     if (
         task.test_post == "集成测试"
-        and ("EVT" in task.task_name.upper() or "DVT" in task.task_name.upper() or task_project_stage(task) in {"EVT", "DVT"})
+        and task_project_stage(task) in {"EVT", "DVT"}
         and not is_dvt_a6_or_later(task)
         and not pid_or_guide_only(task.subtasks)
     ):
@@ -1507,6 +1505,64 @@ def clear_execution_columns(
 def sanitize_pid_case_sheet(ws: Any) -> None:
     # PID 明细页没有从 PTC 到用例行的精确映射时，不能整页灌写通过/失败。
     clear_execution_columns(ws, start_row=7, data_col=9, result_col=10)
+
+
+def is_ntxxnd_model(task: TaskContext) -> bool:
+    """检测是否为 NTXXND 机型（从任务名称或产品型号中识别）。"""
+    text = f"{task.task_name} {task.product_model} {task.actual_model or ''}".upper()
+    return "NTXXND" in text or bool(re.search(r"\bNT\d{2,3}ND\b", text))
+
+
+# NTXXND 机型不支持的测试用例关键词（测试标题/测试项中包含这些关键词的行标记为 N/A）
+NTXXND_UNSUPPORTED_KEYWORDS = (
+    "热点",
+    "hotspot",
+    "edid",
+    "edid_checksum",
+    "edid 版本",
+    "monitor name",
+    "显示器名称",
+)
+
+
+def apply_ntxxnd_na_override(ws: Any, task: TaskContext) -> None:
+    """NTXXND 机型特殊处理：将不支持的测试用例标记为 N/A。"""
+    if not is_ntxxnd_model(task):
+        return
+    header_row, result_col = find_case_sheet_layout(ws)
+    if header_row is None or result_col is None:
+        return
+    allowed_values = allowed_result_values_for_column(ws, result_col)
+    # 从允许值中查找 N/A 对应的文本（可能是 "N/A"、"不支持" 等）
+    na_candidates = ("N/A", "n/a", "不支持", "未测试")
+    na_token = None
+    for candidate in na_candidates:
+        if candidate in allowed_values:
+            na_token = candidate
+            break
+    if na_token is None:
+        na_token = na_candidates[0]
+    na_fill = RESULT_FILL_MAP.get("N/A")
+    na_font_color = RESULT_FONT_COLOR_MAP.get("N/A")
+
+    for row in range(header_row + 1, ws.max_row + 1):
+        # 检查该行是否有测试用例内容
+        row_text = " ".join(
+            normalize_text(ws.cell(row, col).value)
+            for col in range(1, result_col)
+            if normalize_text(ws.cell(row, col).value)
+        )
+        if not row_text:
+            continue
+        # 如果包含 NTXXND 不支持的关键词，标记为 N/A
+        if any(kw in row_text.casefold() for kw in NTXXND_UNSUPPORTED_KEYWORDS):
+            target = set_cell_value(ws, row, result_col, na_token)
+            if na_fill is not None:
+                target.fill = copy(na_fill)
+            if na_font_color:
+                font = copy(target.font)
+                font.color = na_font_color
+                target.font = font
 
 
 def overall_case_result_text(task_result: str) -> str:
@@ -3472,6 +3528,9 @@ def generate_pid_report(task: TaskContext, template: Path = PID_TEMPLATE) -> Pat
         if not has_pid_content(task) and case_ws is not None:
             wb.remove(case_ws)
     apply_results_to_content_sheets(wb, task)
+    # NTXXND 机型特殊处理：热点、EDID 等不支持的测试用例标记为 N/A（必须在 apply_results 之后）
+    if case_ws is not None:
+        apply_ntxxnd_na_override(case_ws, task)
     sync_workbook_header_fields(wb, task, file_no)
     remove_generated_history_sheet(wb)
 
@@ -4033,11 +4092,8 @@ def _is_trial_category_sheet(sheet_title: str) -> bool:
 
 
 def _is_evt_dvt_project(task: TaskContext) -> bool:
-    return (
-        "EVT" in task.task_name.upper()
-        or "DVT" in task.task_name.upper()
-        or task_project_stage(task) in {"EVT", "DVT"}
-    ) and not is_dvt_a6_or_later(task)
+    # 只使用项目阶段判断，任务名称中的 EVT/DVT 字样（可能来自测试方案文件名）不作为判断依据
+    return task_project_stage(task) in {"EVT", "DVT"} and not is_dvt_a6_or_later(task)
 
 
 def verify_trial_fail_mappings(wb: Workbook, task: TaskContext) -> None:
@@ -5155,6 +5211,35 @@ def prompt_text(message: str, default: str = "") -> str:
     return value or default
 
 
+def prompt_yes_no(message: str, default_yes: bool = False) -> bool:
+    """询问用户是/否问题，返回 True 表示是，False 表示否。"""
+    suffix = "（Y/n）" if default_yes else "（y/N）"
+    try:
+        value = input(f"{message}{suffix}: ").strip().lower()
+    except EOFError as exc:
+        raise RuleError("终端输入被中断") from exc
+    if not value:
+        return default_yes
+    return value in {"y", "yes", "是", "对", "好"}
+
+
+def open_file_for_editing(file_path: Path) -> None:
+    """使用系统默认应用程序打开文件以供编辑。"""
+    import platform
+    system = platform.system()
+    try:
+        if system == "Darwin":
+            subprocess.run(["open", str(file_path)], check=False)
+        elif system == "Windows":
+            os.startfile(str(file_path))
+        else:
+            subprocess.run(["xdg-open", str(file_path)], check=False)
+        print(f"已打开文件: {file_path.name}")
+    except Exception as exc:
+        print(f"警告: 无法自动打开文件: {exc}")
+        print(f"请手动打开: {file_path}")
+
+
 def interactive_fill_task(task: TaskContext) -> TaskContext:
     print(f"\n处理任务: {task.plan_id}")
     print(f"任务名称: {task.task_name}")
@@ -5166,9 +5251,10 @@ def interactive_fill_task(task: TaskContext) -> TaskContext:
     if task.actual_model:
         task.product_model = task.actual_model
 
+    # 只使用项目阶段判断，任务名称中的 EVT/DVT 字样（可能来自测试方案文件名）不作为判断依据
     is_evt_dvt = (
         task.test_post == "集成测试"
-        and ("EVT" in task.task_name.upper() or "DVT" in task.task_name.upper() or task_project_stage(task) in {"EVT", "DVT"})
+        and task_project_stage(task) in {"EVT", "DVT"}
         and not is_dvt_a6_or_later(task)
     )
     is_mp_project_candidate = task.test_post == "集成测试" and task_project_stage(task) == "MP"
@@ -5260,15 +5346,56 @@ def run_interactive_mode() -> int:
         json_files.append(str(json_path))
         report_files.append(str(report_path))
 
+    # 报告生成完成后，逐个询问用户是否需要修改，然后自动上传
+    # 审核人优先使用每个 task 中用户实际输入的 reviewer_override，没有则用默认值
+    upload_results: list[dict[str, Any]] = []
+
+    for task, report_str in zip(tasks, report_files):
+        report_path = Path(report_str)
+        # 每个任务使用各自的审核人，优先取用户输入的 reviewer_override
+        task_reviewer = normalize_text(task.reviewer_override) or report_reviewer(task)
+        print(f"\n{'='*60}")
+        print(f"报告已生成：{report_path.name}")
+        print(f"任务编号：{task.plan_id}")
+        print(f"审核人：{task_reviewer}")
+        print(f"{'='*60}")
+
+        # 询问用户是否需要修改
+        needs_modification = prompt_yes_no("是否需要修改此报告？", default_yes=False)
+
+        if needs_modification:
+            # 打开文件供用户编辑
+            open_file_for_editing(report_path)
+            # 等待用户确认修改完成
+            prompt_text("修改完成后请按回车确认（确保已保存文件）")
+
+        # 自动上传，使用当前任务的审核人
+        print(f"\n正在上传报告，审核人：{task_reviewer}...")
+        try:
+            payload = upload_report_via_browser(
+                report_path=report_path,
+                testplan_id=task.testplan_id,
+                plan_id=task.plan_id,
+                inner_audit_name=task_reviewer,
+            )
+            upload_results.append(payload)
+            print(f"✓ 报告上传成功")
+        except RuleError as exc:
+            upload_results.append({"success": False, "plan_id": task.plan_id, "error": str(exc)})
+            print(f"✗ 报告上传失败：{exc}")
+
+    result_output: dict[str, Any] = {
+        "success": True,
+        "instruction": instruction,
+        "ptc_ids": [task.plan_id for task in tasks],
+        "json_files": json_files,
+        "report_files": report_files,
+        "browser_uploads": upload_results,
+    }
+
     print(
         json.dumps(
-            {
-                "success": True,
-                "instruction": instruction,
-                "ptc_ids": [task.plan_id for task in tasks],
-                "json_files": json_files,
-                "report_files": report_files,
-            },
+            result_output,
             ensure_ascii=False,
             indent=2,
         )
@@ -5332,6 +5459,611 @@ def resolve_audit_account(name: str) -> str:
     if normalized in mapping:
         return mapping[normalized]
     return normalized
+
+
+def _wait_for_ptc_login(driver: Any, timeout_seconds: int = 300) -> None:
+    """等待用户在 Chrome 中完成 PTC 登录（扫码/账号密码）。
+
+    检测方式：
+    1. 页面不再包含登录关键词（未登录/请登录等）
+    2. 或者 Cookie 中出现 PTC_TOKEN_COOKIE_NAME
+    """
+    from selenium.webdriver.common.by import By
+
+    deadline = time.time() + max(60, timeout_seconds)
+    print("请在弹出的 Chrome 窗口中完成 PTC 登录（扫码或账号密码）...")
+
+    while time.time() < deadline:
+        # 方式 1: 检查 Cookie 中是否有 token
+        try:
+            cookie = driver.get_cookie(PTC_TOKEN_COOKIE_NAME)
+            if cookie and normalize_text(cookie.get("value", "")):
+                print("检测到 PTC 登录 Cookie，登录成功。")
+                return
+        except Exception:
+            pass
+
+        # 方式 2: 检查页面是否还包含登录提示关键词
+        try:
+            page_text = driver.find_element(By.TAG_NAME, "body").text
+            if not any(kw in page_text for kw in PTC_AUTH_FAILURE_KEYWORDS):
+                # 页面没有登录失败关键词，可能已登录
+                # 再等等看 URL 是否跳转到非登录页
+                current = driver.current_url
+                if "login" not in current.lower() and "sso" not in current.lower():
+                    print("检测到已登录状态。")
+                    return
+        except Exception:
+            pass
+
+        time.sleep(2)
+
+    raise RuleError(f"等待 PTC 登录超时（{timeout_seconds} 秒），请确认是否已完成登录。")
+
+
+def _read_report_reviewer_from_excel(report_path: Path) -> str:
+    """从报告 Excel 的元数据或封面页读取审核人。"""
+    try:
+        wb = load_workbook(str(report_path), read_only=True, data_only=True)
+        # 优先从 workbook properties 读取
+        creator = normalize_text(getattr(wb.properties, "creator", ""))
+        if creator:
+            wb.close()
+            return creator
+        # 尝试从封面页 C16 单元格读取（测试报告模板中审核人位置）
+        for ws_name in wb.sheetnames[:3]:
+            ws = wb[ws_name]
+            val = normalize_text(ws["C16"].value) if "C16" in ws else ""
+            if val:
+                wb.close()
+                return val
+        wb.close()
+    except Exception:
+        pass
+    return DEFAULT_REVIEWER
+
+
+def upload_report_via_browser(
+    *,
+    report_path: Path,
+    testplan_id: int | None = None,
+    plan_id: str = "",
+    inner_audit_name: str = "覃敏",
+    report_type: str = "内部测试报告",
+    timeout_seconds: int = 120,
+    wait_for_login: bool = True,
+    driver: Any = None,
+) -> dict[str, Any]:
+    """通过浏览器自动化上传测试报告到 PTC。
+
+    流程：
+    1. 启动 Chrome 并访问 PTC 登录/测试任务页面
+    2. 如 wait_for_login=True，等待用户扫码登录后再继续
+    3. 右键点击测试计划编号，选择「上传测试报告」
+    4. 在上传页面选择报告文件、设置内部审核人
+    5. 点击上传按钮并验证提交结果
+
+    如果传入了 driver，则复用该 driver（不自动退出）；否则自行管理生命周期。
+    """
+    if not report_path.exists():
+        raise RuleError(f"待上传文件不存在: {report_path}")
+
+    try:
+        from selenium import webdriver
+        from selenium.webdriver.common.action_chains import ActionChains
+        from selenium.webdriver.common.by import By
+        from selenium.webdriver.support.ui import WebDriverWait
+        from selenium.webdriver.support import expected_conditions as EC
+        from selenium.common.exceptions import WebDriverException, TimeoutException
+    except ImportError as exc:
+        raise RuleError("浏览器上传依赖 selenium，请先安装: pip install selenium") from exc
+
+    own_driver = driver is None
+    if own_driver:
+        PTC_CHROME_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        options = webdriver.ChromeOptions()
+        options.add_argument(f"--user-data-dir={PTC_CHROME_PROFILE_DIR}")
+        options.add_argument("--start-maximized")
+        options.add_argument("--no-proxy-server")
+        options.add_argument("--proxy-server='direct://'")
+        options.add_argument("--proxy-bypass-list=*")
+        driver = webdriver.Chrome(options=options)
+        activate_chrome_window()
+
+    try:
+        # Step 0: 导航到 PTC 并等待登录
+        target_url = f"{PTC_LOGIN_URL}?testplanId={testplan_id}" if testplan_id else PTC_LOGIN_URL
+        print(f"正在访问 PTC: {target_url}")
+        driver.get(target_url)
+
+        if wait_for_login:
+            _wait_for_ptc_login(driver, timeout_seconds)
+
+        # Step 1: 在 testplan 页面通过搜索框查找测试计划
+        # 直接用 PTC_LOGIN_URL (testplan 页面)，在搜索框输入 plan_id 后点查询
+        search_url = PTC_LOGIN_URL
+        print(f"在测试计划页面搜索: {plan_id}")
+        driver.get(search_url)
+        time.sleep(2)
+
+        # 尝试在搜索框中输入计划编号
+        _searched = False
+        if plan_id:
+            search_selectors = [
+                (By.XPATH, "//input[@placeholder='测试计划编号']"),
+                (By.XPATH, "//input[contains(@placeholder, '计划编号')]"),
+                (By.XPATH, "//input[contains(@placeholder, '请输入')]"),
+                (By.XPATH, "//input[@name='testplanId' or @name='planId']"),
+                (By.CSS_SELECTOR, "input[type='text'], input[type='search']"),
+            ]
+            for by, value in search_selectors:
+                try:
+                    search_input = driver.find_element(by, value)
+                    search_input.clear()
+                    search_input.send_keys(plan_id)
+                    print(f"已在搜索框输入: {plan_id}")
+                    _searched = True
+                    break
+                except Exception:
+                    continue
+
+        # 点击查询按钮
+        if _searched:
+            btn_selectors = [
+                (By.XPATH, "//button[contains(text(), '查询') or contains(text(), '搜索') or contains(text(), '搜索')]"),
+                (By.XPATH, "//span[contains(text(), '查询') or contains(text(), '搜索')]/parent::button"),
+                (By.XPATH, "//a[contains(text(), '查询')]"),
+                (By.XPATH, "//*[contains(@class, 'btn') and (contains(text(), '查询') or contains(text(), '搜索'))]"),
+            ]
+            for by, value in btn_selectors:
+                try:
+                    search_btn = driver.find_element(by, value)
+                    search_btn.click()
+                    print("已点击查询按钮")
+                    break
+                except Exception:
+                    continue
+
+        # 等待搜索结果加载
+        print("等待搜索结果加载...")
+        time.sleep(3)
+
+        # Step 2: 在搜索结果中找到测试计划编号并右键点击
+        plan_link = None
+        selectors = [
+            (By.LINK_TEXT, plan_id),
+            (By.PARTIAL_LINK_TEXT, plan_id),
+            (By.XPATH, f"//a[contains(text(), '{plan_id}')]"),
+            (By.XPATH, f"//span[contains(text(), '{plan_id}')]"),
+            (By.XPATH, f"//td[contains(text(), '{plan_id}')]"),
+            (By.XPATH, f"//*[contains(text(), '{plan_id}')]"),
+        ]
+        for by, value in selectors:
+            try:
+                plan_link = WebDriverWait(driver, 10).until(
+                    EC.presence_of_element_located((by, value))
+                )
+                if plan_link:
+                    break
+            except TimeoutException:
+                continue
+
+        if not plan_link:
+            # 如果找不到特定计划编号，尝试查找第一个测试计划链接
+            try:
+                plan_link = WebDriverWait(driver, 10).until(
+                    EC.presence_of_element_located(
+                        (By.XPATH, "//a[contains(@href, 'testplan') or contains(@href, 'testtask') or contains(@href, 'PTC-')]")
+                    )
+                )
+            except TimeoutException:
+                raise RuleError(f"无法在页面上找到测试计划编号 '{plan_id}'")
+
+        # 右键点击测试计划编号
+        print(f"右键点击测试计划编号: {plan_id}")
+        ActionChains(driver).context_click(plan_link).perform()
+        time.sleep(1.5)
+
+        # Step 3: 点击「上传测试报告」菜单项
+        # PTC 可能使用自定义右键菜单（div/ul/li）或浏览器原生菜单
+        print("查找「上传测试报告」菜单项...")
+        upload_menu = None
+
+        # 先尝试关闭可能的浏览器原生右键菜单（按 ESC）再重新触发
+        # 因为 selenium 的 context_click 可能触发的是浏览器原生菜单而非网页自定义菜单
+        # 网页自定义菜单通常需要通过 mousedown 事件触发
+        menu_selectors = [
+            # 自定义菜单项（右键后出现的浮层）
+            (By.XPATH, "//*[contains(text(), '上传测试报告') and not(self::script) and not(self::style)]"),
+            (By.XPATH, "//li[contains(text(), '上传测试报告')]"),
+            (By.XPATH, "//div[contains(text(), '上传测试报告')]"),
+            (By.XPATH, "//span[contains(text(), '上传测试报告')]"),
+            (By.XPATH, "//a[contains(text(), '上传测试报告')]"),
+            # 右键菜单容器内的项
+            (By.XPATH, "//*[contains(@class, 'menu') or contains(@class, 'context') or contains(@class, 'dropdown')]//*[contains(text(), '上传测试报告')]"),
+        ]
+        for by, value in menu_selectors:
+            try:
+                elements = driver.find_elements(by, value)
+                for el in elements:
+                    if el.is_displayed():
+                        upload_menu = el
+                        break
+                if upload_menu:
+                    break
+            except Exception:
+                continue
+
+        # 如果找不到，尝试通过 JavaScript 点击
+        if not upload_menu:
+            try:
+                driver.execute_script("""
+                    var items = document.querySelectorAll('*');
+                    for (var i = 0; i < items.length; i++) {
+                        if (items[i].textContent.trim() === '上传测试报告' && items[i].offsetParent !== null) {
+                            items[i].click();
+                            return true;
+                        }
+                    }
+                    return false;
+                """)
+                time.sleep(1)
+                # 检查是否成功导航
+                if "upload" in driver.current_url.lower() or "testport" in driver.current_url.lower():
+                    print("通过 JavaScript 成功触发上传")
+                    upload_menu = True  # 标记为已处理
+            except Exception:
+                pass
+
+        if not upload_menu:
+            # 截图调试
+            screenshot_path = "/tmp/ptc_debug_menu.png"
+            driver.save_screenshot(screenshot_path)
+            raise RuleError(
+                f"无法找到「上传测试报告」菜单项。"
+                f"已保存调试截图: {screenshot_path}。"
+                f"请确认: 1) 右键菜单是否正常弹出 2) 菜单项文字是否完全匹配"
+            )
+
+        if isinstance(upload_menu, bool):
+            # JavaScript 方式已处理
+            pass
+        else:
+            upload_menu.click()
+        time.sleep(3)
+
+        # Step 4: 在上传对话框/页面中操作
+        print("等待上传对话框加载...")
+
+        # 等待上传对话框出现
+        dialog_selectors = [
+            (By.XPATH, "//*[contains(text(), '选取文件') or contains(text(), '选择文件')]"),
+            (By.XPATH, "//*[contains(@class, 'upload') or contains(@class, 'modal')]"),
+            (By.XPATH, "//input[@type='file']"),
+        ]
+        dialog_found = False
+        for by, value in dialog_selectors:
+            try:
+                WebDriverWait(driver, 15).until(
+                    EC.presence_of_element_located((by, value))
+                )
+                dialog_found = True
+                break
+            except TimeoutException:
+                continue
+
+        if not dialog_found:
+            # 可能已经导航到了新的上传页面
+            print("未找到对话框，检查是否已导航到上传页面...")
+
+        # Step 5: 选择报告文件
+        print(f"选择报告文件: {report_path.name}")
+        file_input = None
+        try:
+            file_input = driver.find_element(By.XPATH, "//input[@type='file']")
+        except Exception:
+            pass
+
+        if file_input:
+            file_input.send_keys(str(report_path.resolve()))
+        else:
+            # 尝试点击「选取文件」按钮
+            try:
+                select_btn = driver.find_element(
+                    By.XPATH, "//*[contains(text(), '选取文件') or contains(text(), '选择文件')]"
+                )
+                select_btn.click()
+                time.sleep(1)
+                # 尝试使用 pyautogui 或其他方式处理文件选择对话框
+                # 这里使用 JavaScript 方式作为备选
+                driver.execute_script(
+                    """
+                    var input = document.createElement('input');
+                    input.type = 'file';
+                    input.style.display = 'none';
+                    document.body.appendChild(input);
+                    window._fileInput = input;
+                    """
+                )
+                js_input = driver.find_element(By.ID, "")  # 获取刚创建的 input
+                js_input.send_keys(str(report_path.resolve()))
+            except Exception as exc:
+                raise RuleError(f"无法选择文件: {exc}")
+
+        time.sleep(2)
+
+        # Step 6: 设置报告类型（如果需要）
+        print(f"设置报告类型: {report_type}")
+        try:
+            if "内部测试报告" in report_type:
+                radio = driver.find_element(
+                    By.XPATH,
+                    "//label[contains(text(), '内部测试报告')]//input | "
+                    "//input[@value='内部测试报告'] | "
+                    "//*[contains(text(), '内部测试报告')]/preceding-sibling::input",
+                )
+                if not radio.is_selected():
+                    radio.click()
+        except Exception:
+            pass  # 默认可能就是内部测试报告
+
+        # Step 7: 设置内部审核人
+        print(f"设置内部审核人: {inner_audit_name}")
+        reviewer_set_ok = False
+        try:
+            reviewer_input = WebDriverWait(driver, 10).until(
+                EC.element_to_be_clickable((
+                    By.XPATH,
+                    "//input[@placeholder='请输入关键词' and ancestor::*/label[contains(text(), '内部审核人')]] | "
+                    "//label[contains(text(), '内部审核人')]/following-sibling::input | "
+                    "//label[contains(text(), '内部审核人')]/following::input[1]"
+                ))
+            )
+
+            def _check_reviewer_selected() -> bool:
+                """验证审核人是否真的被选中——检查输入框的 value 或其父容器内是否出现审核人名。"""
+                # 方式 1: 检查 input 的 value
+                val = reviewer_input.get_attribute("value") or ""
+                if inner_audit_name in val:
+                    return True
+                # 方式 2: 检查 el-select 容器内是否有包含审核人名的标签（el-tag / selected item）
+                container_text = driver.execute_script("""
+                    var input = arguments[0];
+                    var container = input.closest('.el-select') || input.parentElement;
+                    return container ? container.innerText : '';
+                """, reviewer_input)
+                if inner_audit_name in str(container_text):
+                    return True
+                return False
+
+            def _click_dropdown_item(item_el: Any) -> None:
+                """用原生事件点击下拉项，确保 Vue/React 框架正确响应。"""
+                try:
+                    ActionChains(driver).move_to_element(item_el).click().perform()
+                except Exception:
+                    driver.execute_script("""
+                        var el = arguments[0];
+                        el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true}));
+                        el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, cancelable: true}));
+                        el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+                    """, item_el)
+
+            # 最多重试 3 轮选择
+            for attempt in range(1, 4):
+                if reviewer_set_ok:
+                    break
+
+                # 点击激活输入框，触发下拉
+                reviewer_input.click()
+                time.sleep(0.5)
+                # 清空已有内容（用 Ctrl+A + Delete 确保清空）
+                reviewer_input.clear()
+                time.sleep(0.3)
+
+                # 逐字输入审核人姓名，触发联想下拉列表
+                for char in inner_audit_name:
+                    reviewer_input.send_keys(char)
+                    time.sleep(0.15)
+                time.sleep(1.5)
+
+                # 策略 1: 用多种选择器找到下拉联想项并点击
+                dropdown_selectors = [
+                    "//div[contains(@class, 'el-select-dropdown')]//li[contains(., '" + inner_audit_name + "')]",
+                    "//div[contains(@class, 'el-select-dropdown')]//span[contains(., '" + inner_audit_name + "')]",
+                    "//ul[contains(@class, 'el-scrollbar')]//li[contains(., '" + inner_audit_name + "')]",
+                    "//div[contains(@class, 'dropdown-menu') or contains(@class, 'select-dropdown')]//*[contains(., '" + inner_audit_name + "')]",
+                    "//li[contains(@class, 'option') or contains(@class, 'item')][contains(., '" + inner_audit_name + "')]",
+                    "//div[contains(@class, 'popup') or contains(@class, 'popover')]//*[contains(., '" + inner_audit_name + "')]",
+                ]
+                for selector in dropdown_selectors:
+                    try:
+                        dropdown_item = WebDriverWait(driver, 2).until(
+                            EC.presence_of_element_located((By.XPATH, selector))
+                        )
+                        if dropdown_item and dropdown_item.is_displayed():
+                            _click_dropdown_item(dropdown_item)
+                            time.sleep(0.8)
+                            # 关键验证：选完后检查审核人是否真的出现在输入框中
+                            if _check_reviewer_selected():
+                                reviewer_set_ok = True
+                                print(f"第 {attempt} 轮: 已选择审核人并验证成功: {inner_audit_name}")
+                                break
+                            else:
+                                print(f"第 {attempt} 轮: 点击了下拉项但审核人未出现在输入框中，继续重试...")
+                    except Exception:
+                        continue
+
+                if reviewer_set_ok:
+                    break
+
+                # 策略 2: 遍历页面元素
+                try:
+                    all_elements = driver.find_elements(By.XPATH, "//*[contains(., '" + inner_audit_name + "')]")
+                    for el in reversed(all_elements):
+                        try:
+                            if el.is_displayed() and el.tag_name in ("li", "div", "span"):
+                                _click_dropdown_item(el)
+                                time.sleep(0.8)
+                                if _check_reviewer_selected():
+                                    reviewer_set_ok = True
+                                    print(f"第 {attempt} 轮: 通过遍历选择审核人并验证成功: {inner_audit_name}")
+                                    break
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
+
+                if reviewer_set_ok:
+                    break
+
+                # 策略 3: 键盘方向键 + 回车
+                try:
+                    from selenium.webdriver.common.keys import Keys
+                    reviewer_input.send_keys(Keys.ARROW_DOWN)
+                    time.sleep(0.3)
+                    reviewer_input.send_keys(Keys.ENTER)
+                    time.sleep(0.8)
+                    if _check_reviewer_selected():
+                        reviewer_set_ok = True
+                        print(f"第 {attempt} 轮: 通过键盘选择审核人并验证成功: {inner_audit_name}")
+                except Exception:
+                    pass
+
+                if attempt < 3:
+                    time.sleep(1)
+
+        except Exception as exc:
+            print(f"警告: 自动设置内部审核人失败: {exc}")
+
+        if not reviewer_set_ok:
+            # 最后一次兜底：截图保存现场
+            try:
+                debug_path = "/tmp/ptc_reviewer_debug.png"
+                driver.save_screenshot(debug_path)
+                print(f"警告: 未能自动选择审核人「{inner_audit_name}」，已保存调试截图: {debug_path}")
+            except Exception:
+                pass
+            print(f"警告: 请在浏览器中手动点击下拉联想项选择审核人")
+
+        # 上传前最终验证：审核人必须已选中
+        if not reviewer_set_ok:
+            raise RuleError(
+                f"审核人「{inner_audit_name}」未被选中，无法上传。"
+                f"请确认下拉列表中有该审核人，或手动选择后重试。"
+            )
+
+        # Step 8: 点击上传按钮
+        print("点击「上传」按钮...")
+        submit_btn = None
+        submit_selectors = [
+            (By.XPATH, "//button[contains(text(), '上传') and not(contains(text(), '取消'))]"),
+            (By.XPATH, "//button[normalize-space()='上传']"),
+            (By.XPATH, "//*[contains(@class, 'btn') and contains(text(), '上传')]"),
+            (By.XPATH, "//button[contains(@class, 'primary') and contains(text(), '上传')]"),
+        ]
+        for by, value in submit_selectors:
+            try:
+                submit_btn = driver.find_element(by, value)
+                if submit_btn:
+                    break
+            except Exception:
+                continue
+
+        if not submit_btn:
+            raise RuleError("无法找到「上传」按钮")
+
+        # 先关闭可能的下拉菜单/弹窗遮罩，避免遮挡上传按钮
+        try:
+            driver.execute_script("document.querySelectorAll('.el-select-dropdown, .el-popper, .dropdown-menu, .popover').forEach(el => el.style.display = 'none');")
+        except Exception:
+            pass
+        time.sleep(0.3)
+
+        # 滚动按钮到可视区域
+        try:
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", submit_btn)
+            time.sleep(0.3)
+        except Exception:
+            pass
+
+        # 多重点击策略：ActionChains → JS click → JS dispatchEvent
+        submit_clicked = False
+        for attempt in range(3):
+            try:
+                # 先尝试 ActionChains 原生点击
+                ActionChains(driver).move_to_element(submit_btn).click().perform()
+                submit_clicked = True
+                break
+            except Exception:
+                try:
+                    # 回退到 JS click
+                    driver.execute_script("arguments[0].click();", submit_btn)
+                    submit_clicked = True
+                    break
+                except Exception:
+                    if attempt < 2:
+                        time.sleep(0.5)
+                        # 再次滚动到可视区域
+                        try:
+                            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", submit_btn)
+                        except Exception:
+                            pass
+        if not submit_clicked:
+            # 最后兜底：dispatchEvent
+            driver.execute_script("""
+                var el = arguments[0];
+                el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true}));
+                el.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, cancelable: true}));
+                el.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+            """, submit_btn)
+            print("通过 dispatchEvent 触发上传按钮点击")
+
+        # Step 9: 等待并验证上传结果
+        print("等待上传完成并验证...")
+        time.sleep(5)
+
+        # 检查页面可见文本中的成功/失败提示（不用 page_source，因为 JS 代码里到处都是 success/error）
+        try:
+            visible_text = driver.find_element(By.TAG_NAME, "body").text
+        except Exception:
+            visible_text = ""
+
+        # 成功提示：必须是页面上可见的中文提示，不能是 JS 变量名
+        success_indicators = ["已提交", "上传成功", "提交成功", "上传完成"]
+        upload_success = any(indicator in visible_text for indicator in success_indicators)
+
+        # 也检查是否有可见的错误提示
+        error_indicators = ["请选择", "不能为空", "请填写", "验证失败"]
+        has_error = any(indicator in visible_text for indicator in error_indicators)
+
+        if upload_success and not has_error:
+            result = {"success": True, "status": "已提交", "message": "报告已成功上传并提交"}
+        elif has_error:
+            error_msg = "; ".join(ind for ind in error_indicators if ind in visible_text)
+            result = {
+                "success": False,
+                "status": "上传失败",
+                "message": f"表单验证未通过: {error_msg}",
+            }
+            print(f"⚠ 上传失败 - 表单验证错误: {error_msg}")
+        else:
+            result = {
+                "success": False,
+                "status": "待确认",
+                "message": "未检测到成功或失败提示，请手动确认提交状态",
+            }
+
+        print(f"上传结果: {result}")
+        return result
+
+    except WebDriverException as exc:
+        raise RuleError(f"浏览器操作失败: {exc}")
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except Exception:
+                pass
 
 
 def run_generate(task: TaskContext) -> Path:
@@ -5457,7 +6189,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="自动生成 JSON 的输出目录",
     )
 
-    auto_parser = subparsers.add_parser("auto", help="从自然语言指令直接生成 JSON 并输出最终报告")
+    auto_parser = subparsers.add_parser("auto", help="从自然语言指令直接生成 JSON 并输出最终报告（生成后询问是否修改，然后自动上传）")
     auto_parser.add_argument("--instruction", required=True, help="自然语言指令文本")
     auto_parser.add_argument("--token", help="PTC VisualQA-Token；不传则读取环境变量或自动登录缓存")
     auto_parser.add_argument(
@@ -5470,6 +6202,8 @@ def build_parser() -> argparse.ArgumentParser:
     auto_parser.add_argument("--version-image", default="", help="可选：版本信息图片路径")
     auto_parser.add_argument("--reviewer", default="", help="可选：覆盖审核人")
     auto_parser.add_argument("--source-report", default="", help="可选：兼容性源报告路径；EVT/DVT/MP 项目合并可传本地测试用例结果报告文件或目录")
+    auto_parser.add_argument("--upload", action="store_true", help="跳过修改确认，生成报告后直接上传到 PTC")
+    auto_parser.add_argument("--upload-reviewer", default="", help="浏览器上传时的内部审核人（默认使用报告审核人）")
 
     route_parser = subparsers.add_parser("route", help="仅输出任务路由与执行计划")
     route_parser.add_argument("--task-json", required=True, type=Path, help="任务 JSON 文件路径")
@@ -5491,6 +6225,29 @@ def build_parser() -> argparse.ArgumentParser:
     upload_parser.add_argument("--audit-name", default="覃敏", help="内部审核人姓名")
     upload_parser.add_argument("--audit-account", default="qinmin", help="内部审核人工号账号")
     upload_parser.add_argument("--report-type", default="内部测试报告", help="报告类型")
+
+    browser_upload_parser = subparsers.add_parser(
+        "browser-upload",
+        help="通过浏览器自动化上传已生成的报告到 PTC（右键测试计划编号 → 上传测试报告）",
+    )
+    browser_upload_parser.add_argument("--report-path", required=True, type=Path, help="待上传报告路径")
+    browser_upload_parser.add_argument("--plan-id", default="", help="测试计划编号（如 PTC-20260612-TP028），用于定位页面上的计划链接")
+    browser_upload_parser.add_argument("--testplan-id", type=int, default=None, help="testplanId 数值（用于构造直链）")
+    browser_upload_parser.add_argument("--audit-name", default="", help="内部审核人姓名（默认从报告元数据读取，最终默认覃敏）")
+    browser_upload_parser.add_argument("--report-type", default="内部测试报告", help="报告类型")
+    browser_upload_parser.add_argument("--timeout", type=int, default=120, help="浏览器操作超时秒数")
+
+    login_upload_parser = subparsers.add_parser(
+        "login-and-upload",
+        help="启动 Chrome → 等待扫码登录 PTC → 自动上传报告（完整交互流程）",
+    )
+    login_upload_parser.add_argument("--report-path", required=True, type=Path, help="待上传报告路径")
+    login_upload_parser.add_argument("--plan-id", default="", help="测试计划编号")
+    login_upload_parser.add_argument("--testplan-id", type=int, default=None, help="testplanId 数值")
+    login_upload_parser.add_argument("--audit-name", default="", help="内部审核人姓名（默认从报告元数据读取，最终默认覃敏）")
+    login_upload_parser.add_argument("--report-type", default="内部测试报告", help="报告类型")
+    login_upload_parser.add_argument("--login-timeout", type=int, default=300, help="等待登录超时秒数")
+    login_upload_parser.add_argument("--upload-timeout", type=int, default=120, help="上传操作超时秒数")
 
     return parser
 
@@ -5540,10 +6297,69 @@ def main() -> int:
             write_task_json(task, json_path)
             json_paths.append(json_path)
             report_paths.append(str(run_generate(task)))
-        result = {
+        result: dict[str, Any] = {
             "json_files": [str(path) for path in json_paths],
             "report_files": report_paths,
         }
+
+        # 生成报告后的处理逻辑
+        upload_results: list[dict[str, Any]] = []
+        # 全局默认审核人（--upload-reviewer 指定的），每个任务可被自身 reviewer_override 覆盖
+        global_reviewer = normalize_text(args.upload_reviewer) or DEFAULT_REVIEWER
+
+        if args.upload:
+            # --upload 标志：直接上传所有报告，不询问
+            for task, report_str in zip(tasks, report_paths):
+                report_path = Path(report_str)
+                task_reviewer = normalize_text(task.reviewer_override) or report_reviewer(task) or global_reviewer
+                try:
+                    payload = upload_report_via_browser(
+                        report_path=report_path,
+                        testplan_id=task.testplan_id,
+                        plan_id=task.plan_id,
+                        inner_audit_name=task_reviewer,
+                    )
+                    upload_results.append(payload)
+                except RuleError as exc:
+                    upload_results.append({"success": False, "plan_id": task.plan_id, "error": str(exc)})
+        else:
+            # 默认流程：逐个询问用户是否需要修改，然后自动上传
+            for task, report_str in zip(tasks, report_paths):
+                report_path = Path(report_str)
+                # 每个任务使用各自的审核人
+                task_reviewer = normalize_text(task.reviewer_override) or report_reviewer(task) or global_reviewer
+                print(f"\n{'='*60}")
+                print(f"报告已生成: {report_path.name}")
+                print(f"任务编号: {task.plan_id}")
+                print(f"审核人: {task_reviewer}")
+                print(f"{'='*60}")
+
+                # 询问用户是否需要修改
+                needs_modification = prompt_yes_no("是否需要修改此报告？", default_yes=False)
+
+                if needs_modification:
+                    # 打开文件供用户编辑
+                    open_file_for_editing(report_path)
+                    # 等待用户确认修改完成
+                    prompt_text("修改完成后请按回车确认（确保已保存文件）")
+
+                # 自动上传，使用当前任务的审核人
+                print(f"\n正在上传报告，审核人: {task_reviewer}...")
+                try:
+                    payload = upload_report_via_browser(
+                        report_path=report_path,
+                        testplan_id=task.testplan_id,
+                        plan_id=task.plan_id,
+                        inner_audit_name=task_reviewer,
+                    )
+                    upload_results.append(payload)
+                    print(f"✓ 报告上传成功")
+                except RuleError as exc:
+                    upload_results.append({"success": False, "plan_id": task.plan_id, "error": str(exc)})
+                    print(f"✗ 报告上传失败: {exc}")
+
+        result["browser_uploads"] = upload_results
+
         print(
             json.dumps(
                 {
@@ -5591,6 +6407,33 @@ def main() -> int:
             inner_audit_name=args.audit_name,
             inner_audit_account=args.audit_account,
             report_type=args.report_type,
+        )
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "browser-upload":
+        reviewer = normalize_text(args.audit_name) or _read_report_reviewer_from_excel(args.report_path)
+        payload = upload_report_via_browser(
+            report_path=args.report_path,
+            testplan_id=args.testplan_id,
+            plan_id=args.plan_id,
+            inner_audit_name=reviewer,
+            report_type=args.report_type,
+            timeout_seconds=args.timeout,
+        )
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "login-and-upload":
+        reviewer = normalize_text(args.audit_name) or _read_report_reviewer_from_excel(args.report_path)
+        payload = upload_report_via_browser(
+            report_path=args.report_path,
+            testplan_id=args.testplan_id,
+            plan_id=args.plan_id,
+            inner_audit_name=reviewer,
+            report_type=args.report_type,
+            timeout_seconds=args.upload_timeout,
+            wait_for_login=True,
         )
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0

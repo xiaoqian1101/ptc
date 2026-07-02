@@ -5369,6 +5369,13 @@ def run_interactive_mode() -> int:
             # 等待用户确认修改完成
             prompt_text("修改完成后请按回车确认（确保已保存文件）")
 
+        # 询问用户是否上传此报告
+        should_upload = prompt_yes_no("是否上传此报告到 PTC？", default_yes=True)
+        if not should_upload:
+            print(f"跳过上传：{report_path.name}")
+            upload_results.append({"success": False, "plan_id": task.plan_id, "skipped": True, "message": "用户跳过上传"})
+            continue
+
         # 自动上传，使用当前任务的审核人
         print(f"\n正在上传报告，审核人：{task_reviewer}...")
         try:
@@ -6342,6 +6349,13 @@ def main() -> int:
                     open_file_for_editing(report_path)
                     # 等待用户确认修改完成
                     prompt_text("修改完成后请按回车确认（确保已保存文件）")
+
+                # 询问用户是否上传此报告
+                should_upload = prompt_yes_no("是否上传此报告到 PTC？", default_yes=True)
+                if not should_upload:
+                    print(f"跳过上传：{report_path.name}")
+                    upload_results.append({"success": False, "plan_id": task.plan_id, "skipped": True, "message": "用户跳过上传"})
+                    continue
 
                 # 自动上传，使用当前任务的审核人
                 print(f"\n正在上传报告，审核人: {task_reviewer}...")

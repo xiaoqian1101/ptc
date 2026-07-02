@@ -1,0 +1,68 @@
+test-output-result.py
+  9974acd78e2d4859 539-540,700,703,1510-1567,3531-3533,4095-4096,5214-5242,5254,5257,5349-5395,5398,5812,5814-5822,5841,5843,5898,5900-5903,5911-5915,5936-5938,6192,6205,6305-6309,6311,6314,6320,6325-6361
+  09ce5566dbe1d3d2 5464-5811,5813,5935,5955-5974,6020-6024,6030,6034,6039-6040,6049-6050,6054-6068,6206,6229-6251,6300,6304,6310,6312-6313,6315-6319,6321-6324,6362,6414-6440
+  b4e8db57b820ae02 5823-5840,5842,5844-5897,5899,5904-5910,5916-5934,5939-5954,5975-6019,6025-6029,6031-6033,6035-6038,6041-6048,6051-6053
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.3",
+  "base_commit_sha": "55dde2ee4eba14a9874fb6ae6f105924392e4b62",
+  "prompts": {
+    "09ce5566dbe1d3d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ce411e42-e065-41b7-a580-1ec8c1c16c61",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 556,
+      "total_deletions": 52,
+      "accepted_lines": 462,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/1d7b9353741c11b6d29a68be89f28a63ffe249a55e4cdaa62579ea3c1a7120e2"
+    },
+    "2c00426ec1b0f0d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d77a3706-f736-4b4f-a980-89725ce0f77b",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 11192,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/6d1efc82cf11a188e23f5dced5e8a4fde152400b0c248d49bb6b4af1dc2ba922"
+    },
+    "9974acd78e2d4859": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e8303ae-37a3-434a-8855-1ab9bc669ac6",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 336,
+      "total_deletions": 113,
+      "accepted_lines": 218,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/62afe00352ca7a49224e6b4f60695a879e0e74d2d5bfcc778975eacf52f7d03b"
+    },
+    "b4e8db57b820ae02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f7623bbd-14f5-46d7-bf98-ccbc12cca85d",
+        "model": "qwen3.7-plus"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 294,
+      "total_deletions": 178,
+      "accepted_lines": 184,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/8740b6a512b955b0c44c699a2cfed60c5b6cabc7ec56fe099694b54f8435282e"
+    }
+  }
+}

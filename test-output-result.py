@@ -1565,6 +1565,75 @@ def apply_ntxxnd_na_override(ws: Any, task: TaskContext) -> None:
                 target.font = font
 
 
+def is_ehxxvq_model(task: TaskContext) -> bool:
+    """检测是否为 EHXXVQ 机型（EH65/75/86VQ 均定义为 EHXXVQ）。"""
+    text = f"{task.task_name} {task.product_model} {task.actual_model or ''}".upper()
+    return "EHXXVQ" in text or bool(re.search(r"\bEH\d{2,3}VQ\b", text))
+
+
+def is_ntxxvb_model(task: TaskContext) -> bool:
+    """检测是否为 NTXXVB 机型（NT43/50/55/65/75/86VB 均定义为 NTXXVB）。"""
+    text = f"{task.task_name} {task.product_model} {task.actual_model or ''}".upper()
+    return "NTXXVB" in text or bool(re.search(r"\bNT\d{2,3}VB\b", text))
+
+
+def _region_file_result_token(ws: Any, result_col: int, token: str) -> str:
+    """从结果列的允许值中找到最匹配的 token 文本。"""
+    allowed = allowed_result_values_for_column(ws, result_col)
+    if token in allowed:
+        return token
+    lower_allowed = {v.lower(): v for v in allowed}
+    if token.lower() in lower_allowed:
+        return lower_allowed[token.lower()]
+    return token
+
+
+def apply_region_file_model_exclusion(ws: Any, task: TaskContext) -> None:
+    """区域文件测试互斥规则：EHXXVQ 和 NTXXVB 的测试项不能互相输出 PASS。
+
+    - 当任务为 EHXXVQ 时：NTXXVB 测试项标记为"不支持"
+    - 当任务为 NTXXVB 时：EHXXVQ 测试项标记为"未测试"
+    """
+    is_eh = is_ehxxvq_model(task)
+    is_nt = is_ntxxvb_model(task)
+    if not (is_eh or is_nt):
+        return
+
+    header_row, result_col = find_case_sheet_layout(ws)
+    if header_row is None or result_col is None:
+        return
+
+    # 确定互斥标记：EHXXVQ 任务→NTXXVB 行标"不支持"；NTXXVB 任务→EHXXVQ 行标"未测试"
+    if is_eh:
+        exclude_keyword = "ntxxvb"
+        override_token = _region_file_result_token(ws, result_col, "不支持")
+        override_fill = RESULT_FILL_MAP.get("不支持")
+        override_font_color = RESULT_FONT_COLOR_MAP.get("不支持")
+    else:
+        exclude_keyword = "ehxxvq"
+        override_token = _region_file_result_token(ws, result_col, "未测试")
+        override_fill = RESULT_FILL_MAP.get("未测试")
+        override_font_color = RESULT_FONT_COLOR_MAP.get("未测试")
+
+    for row in range(header_row + 1, ws.max_row + 1):
+        row_text = " ".join(
+            normalize_text(ws.cell(row, col).value)
+            for col in range(1, result_col)
+            if normalize_text(ws.cell(row, col).value)
+        )
+        if not row_text:
+            continue
+        if exclude_keyword not in row_text.casefold():
+            continue
+        target = set_cell_value(ws, row, result_col, override_token)
+        if override_fill is not None:
+            target.fill = copy(override_fill)
+        if override_font_color:
+            font = copy(target.font)
+            font.color = override_font_color
+            target.font = font
+
+
 def overall_case_result_text(task_result: str) -> str:
     return normalize_status_for_cell(task_result)
 
@@ -2981,11 +3050,21 @@ def apply_results_to_content_sheets(wb: Workbook, task: TaskContext) -> None:
                     apply_named_result_to_case_sheet(ws, "PASS")
                 continue
             apply_named_result_to_case_sheet(ws, mapped_result)
+        # 区域文件测试互斥规则：EHXXVQ 和 NTXXVB 的测试项不能互相输出 PASS
+        for ws in wb.worksheets:
+            if ws.title.strip() in {"封面", "首页", "测试大纲", "测试大纲 ", "问题清单", "履历"}:
+                continue
+            apply_region_file_model_exclusion(ws, task)
         return
     for ws in wb.worksheets:
         if ws.title.strip() in {"封面", "首页", "测试大纲", "测试大纲 ", "问题清单", "压力测试用例"}:
             continue
         apply_overall_result_to_case_sheet(ws, task)
+    # 区域文件测试互斥规则：EHXXVQ 和 NTXXVB 的测试项不能互相输出 PASS
+    for ws in wb.worksheets:
+        if ws.title.strip() in {"封面", "首页", "测试大纲", "测试大纲 ", "问题清单", "履历"}:
+            continue
+        apply_region_file_model_exclusion(ws, task)
 
 
 def resolve_jira_cookie_header(explicit_cookie: str | None = None) -> str:

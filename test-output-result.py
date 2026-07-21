@@ -3409,6 +3409,11 @@ def extract_jira_issue_items_from_search_html(html_text: str) -> list[IssueItem]
 def fetch_single_jira_issue_from_html(session: Any, issue_key: str) -> list[IssueItem]:
     url = f"{JIRA_BASE_URL}/browse/{issue_key}"
     response = session.get(url, timeout=30)
+    if response.status_code == 401:
+        raise RuleError(
+            f"Jira cookie 已失效（HTTP 401），无法获取缺陷 {issue_key} 的详细信息。"
+            f"\n请运行『codex jira-cookie』更新 Jira 登录态后重试。"
+        )
     if response.status_code != 200:
         detail = compact_error_excerpt(response.text)
         raise RuleError(f"Jira 页面抓取失败: {issue_key} - {detail}")
@@ -3433,6 +3438,11 @@ def fetch_single_jira_issue(session: Any, issue_key: str) -> list[IssueItem]:
             timeout=30,
         )
         payload = parse_json_safely(response)
+        if response.status_code == 401:
+            raise RuleError(
+                f"Jira cookie 已失效（HTTP 401），无法获取缺陷 {issue_key} 的详细信息。"
+                f"\n请重新运行『codex jira-cookie』更新 Jira 登录态后重试。"
+            )
         if response.status_code != 200:
             detail = compact_error_excerpt(payload_text(payload) or response.text)
             raise RuleError(f"Jira 缺陷检索失败: {issue_key} - {detail}")
@@ -3440,6 +3450,8 @@ def fetch_single_jira_issue(session: Any, issue_key: str) -> list[IssueItem]:
             raise RuleError(f"Jira 缺陷检索返回非 JSON 响应: {issue_key}")
         return [issue_item_from_jira_record(payload)]
     except Exception as exc:
+        if "Jira cookie 已失效" in str(exc):
+            raise
         log_jira_warning(f"{issue_key} REST API 抓取失败，尝试回退抓取 Jira 页面摘要: {exc}")
         return fetch_single_jira_issue_from_html(session, issue_key)
 

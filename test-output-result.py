@@ -4820,6 +4820,8 @@ def ptc_request_json(
         active_token = ensure_valid_ptc_token(None, allow_login=allow_auto_login)
 
     timeout = kwargs.pop("timeout", 30)
+    connect_timeout = min(timeout, 15) if isinstance(timeout, (int, float)) else 15
+    read_timeout = timeout if isinstance(timeout, (int, float)) else 30
     headers = dict(kwargs.pop("headers", {}) or {})
 
     def send(current_token: str) -> tuple[Any, Any]:
@@ -4827,7 +4829,7 @@ def ptc_request_json(
             method=method,
             url=url,
             headers=build_ptc_auth_headers(current_token, headers),
-            timeout=timeout,
+            timeout=(connect_timeout, read_timeout),
             **kwargs,
         )
         return response, parse_json_safely(response)
@@ -5002,10 +5004,10 @@ def fetch_test_plan_record(token: str, plan_id: str) -> dict[str, Any]:
         "testPlanIdentifier": plan_id,
         "testTaskState": "",
         "testSubTaskState": "",
-        "testPmName": "",
         "assignerName": "",
         "reporterNameAccount": "",
     }
+    print(f"正在从 PTC 获取任务信息: {plan_id}...")
     payload = ptc_request_json("GET", PTC_PLAN_API_URL, token=token, params=params, timeout=30)
     if not payload.get("success"):
         raise RuleError(f"获取主任务失败: {plan_id} - {payload}")
@@ -5074,6 +5076,7 @@ def fetch_test_plan_records_for_date(
 
 
 def fetch_test_subtasks(token: str, testplan_id: int, test_post: str) -> list[dict[str, Any]]:
+    print(f"正在获取测试子任务 (ID: {testplan_id})...")
     params = {
         "pageNo": 1,
         "pageSize": 200,

@@ -16,7 +16,8 @@ chrome_data/
 *.err.log
 
 # Generated report/runtime artifacts
-ptc-json-output/
+ptc-json-output/*
+!ptc-json-output/.gitkeep
 testoutput/*
 !testoutput/.gitkeep
 web_uploads/
@@ -24,6 +25,11 @@ ptc-upload/
 tmp/
 report-history-index.json
 launchagents/
+a-stock-signal/
+
+# Local backup files
+*.bak
+*.bak*
 
 # Python caches and local environments
 __pycache__/

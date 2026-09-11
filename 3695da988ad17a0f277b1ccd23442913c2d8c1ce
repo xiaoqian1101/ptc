@@ -1,0 +1,38 @@
+test-output-result.py
+  bbc875bc7f16ce70 17,426-439,443-444,449,451-456,482,484,1328-1335,1351-1352,2095-2099,2117-2120,2145-2152,2154,2186,2213-2217,2226-2238,2242,2245-2246,2248-2249,2257-2264,3376-3384,3399-3403,3510-3511,3540-3541,4302-4305,4375-4465,4471-4474,4928-4929,4972,5419,5436-5450,5465,5891-5892
+  f73753f591d63bc5 414-416,420,441-442,445
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3695da988ad17a0f277b1ccd23442913c2d8c1ce",
+  "prompts": {
+    "bbc875bc7f16ce70": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b261f525-aec9-4735-9d74-e9a64cbbb8b0",
+        "model": "<synthetic>"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 233,
+      "total_deletions": 33,
+      "accepted_lines": 225,
+      "overriden_lines": 0,
+      "messages_url": "https://gitai.gz.cvte.cn/cas/ac5d06c2b63523ffa5e0d43bf09c123bbf48997da9eecc9479a93f9ed9d00fbd"
+    },
+    "f73753f591d63bc5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7a8e380d-48d5-457c-93c7-76485a30c36d",
+        "model": "MiniMax-M3"
+      },
+      "human_author": "xiaoqian <xiaoqian@users.noreply.github.com>",
+      "messages": [],
+      "total_additions": 15,
+      "total_deletions": 2,
+      "accepted_lines": 7,
+      "overriden_lines": 0
+    }
+  }
+}

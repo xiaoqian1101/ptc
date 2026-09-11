@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from copy import copy
 from dataclasses import asdict, dataclass, field
@@ -410,22 +411,49 @@ def explicit_family_tokens(value: str | None) -> set[str]:
 
 
 # \u5ba2\u6237\u540d\u5173\u952e\u5b57\uff1a\u6a21\u7248\u6587\u4ef6\u540d\u6216\u4efb\u52a1\u540d\u4e2d\u5305\u542b\u8fd9\u4e9b\u8bcd\u65f6\uff0c\u7528\u4e8e\u5ba2\u6237\u5339\u914d
+# \u6ce8\uff1aNEC \u9700\u8981\u652f\u6301\u4e2d\u82f1\u6587\u672f\u8bed\u6865\u63a5\uff1a
+#  - \u4efb\u52a1/\u4ea7\u54c1\u578b\u53f7\u4e2d\u51fa\u73b0 NT65ND / NT75ND / NT86ND \u7b49 NT{2-3}\u4f4d\u6570\u5b57\uND \u53ef\u89c6\u4e3a NTXXND \u673a\u578b\u5bb6\u65cf\u2192NEC \u5ba2\u6237
+#  - \u4efb\u52a1\u540d\u5305\u542b Aladdin\uff08\u5982 Sharp Aladdin\uff09\u2192NEC \u5ba2\u6237
 _CUSTOMER_KEYWORDS: dict[str, tuple[str, ...]] = {
     "viewsonic": ("viewsonic", "\u4f18\u6d3e", "\u3010vs\u3011", "[vs]"),
     "benq": ("benq",),
-    "nec": ("nec", "ntxxnd"),
+    "nec": ("nec", "ntxxnd", "aladdin"),
     "lumien": ("lumien",),
     "ek": ("ekxxwa", "ek-"),
 }
 
 
+def _alias_in_text(alias: str, text: str) -> bool:
+    """\u7eaf\u5b57\u6bcd/\u6570\u5b57\u7684\u522b\u540d\u6309\u6574\u8bcd\u8fb9\u754c\u5339\u914d\uff0c\u907f\u514d 'nec' \u8bef\u547d\u4e2d 'teconnect' \u7b49\u5b50\u4e32\u3002
+
+    'cvtk_edla_teconnect' \u8fd9\u7c7b\u8bcd\u6c47\u91cc\u5d4c\u6709 'nec'\uff0c\u82e5\u7528\u88f8\u5b50\u4e32\u4f1a\u628a EK \u4efb\u52a1\u8bef\u5224\u6210 NEC\uff0c
+    \u8fdb\u800c\u9519\u8bef\u5339\u914d\u5230 NEC \u5ba2\u6237\u6a21\u677f\u3002\u5e26\u62ec\u53f7/\u8fde\u5b57\u7b26\u7684\u522b\u540d\uff08\u5982 'ek-'\u3001'\u3010vs\u3011'\uff09\u4ecd\u7528\u5b50\u4e32\u3002
+
+    \u8fb9\u754c\u9650\u5b9a\u4e3a ASCII \u5b57\u6bcd/\u6570\u5b57\uff1aCJK \u5b57\u7b26\uff08\u5982 'NEC\u5ba2\u6237' \u7684 '\u5ba2'\uff09\u4e0d\u7b97\u8fb9\u754c\uff0c
+    \u8fd9\u6837\u65e2\u80fd\u62e6\u4f4f 'teconnect' \u91cc\u7684 'nec'\uff0c\u53c8\u80fd\u8bc6\u522b 'NEC\u5ba2\u6237'/'ntxxnd' \u7b49\u771f\u5b9e\u573a\u5408\u3002
+    """
+    if re.fullmatch(r"[a-z0-9]+", alias) is None:
+        return alias in text
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])", text) is not None
+
+
 def extract_task_customer(task_text: str) -> set[str]:
-    """\u4ece\u4efb\u52a1\u6587\u672c\u4e2d\u63d0\u53d6\u5339\u914d\u7684\u5ba2\u6237\u540d\u96c6\u5408\u3002"""
+    """\u4ece\u4efb\u52a1\u6587\u672c\u4e2d\u63d0\u53d6\u5339\u914d\u7684\u5ba2\u6237\u540d\u96c6\u5408\u3002
+
+    \u4e3b\u5339\u914d\u901a\u8fc7\u5b50\u4e32\u522b\u540d\uff1b\u4e3a\u4e86\u8ba9 NT65ND \u7b49\u578b\u53f7\u80fd\u88ab\u8ba4\u51fa\u4e3a NTXXND\u2192NEC\u3001
+    EK86WA \u7b49\u88ab\u8ba4\u51fa\u4e3a EKXXWA\u2192EK\uff0c\u518d\u8d70\u4ea7\u54c1\u5bb6\u65cf\u4ee3\u5e01\u68c0\u67e5\u3002
+    """
     text = task_text.casefold()
     matched: set[str] = set()
     for customer, aliases in _CUSTOMER_KEYWORDS.items():
-        if any(alias in text for alias in aliases):
+        if any(_alias_in_text(alias, text) for alias in aliases):
             matched.add(customer)
+    # \u8865\u5145\uff1a\u901a\u8fc7\u4ea7\u54c1\u5bb6\u65cf\u4ee3\u5e01\u8bc6\u522b NTXXND\u2192NEC\u3001EKXXWA\u2192EK
+    family_tokens = product_family_tokens(task_text)
+    if "NTXXND" in family_tokens:
+        matched.add("nec")
+    if "EKXXWA" in family_tokens:
+        matched.add("ek")
     return matched
 
 
@@ -451,7 +479,9 @@ def score_template(path: Path, task: TaskContext) -> int:
         task.product_model.casefold(),
         (task.actual_model or "").casefold(),
         *re.findall(r"[a-z0-9]+", task.task_name.casefold()),
+        *re.findall(r"[a-z0-9一-鿿]+", task.task_name.casefold()),
         *subtask_tokens,
+        *((task.test_post or "").casefold(),),
     }:
         token = token.strip()
         if token and token in haystack:
@@ -1295,7 +1325,14 @@ def write_single_issue_url_sheet(ws: Any, task: TaskContext, *, missing_message:
     level_col = columns.get("level", 3)
     description_col = columns.get("description", 4)
     issue_id_col = columns.get("issue_id")
-    remark_col = columns.get("remark", 5 if ws.max_column >= 5 else ws.max_column)
+    # 备注列回退不能撞上已占用的列：3 列布局的模版里 ws.max_column==description_col，
+    # 早期版本会把刚写进描述列的 URL 值又清空（hyperlink 残留 → 单元格“显示空白但可点击”）。
+    known_cols = {1, type_col, level_col, description_col}
+    if issue_id_col:
+        known_cols.add(issue_id_col)
+    remark_col = columns.get("remark")
+    if remark_col in known_cols:
+        remark_col = None
     ws.cell(3, 1).value = 1
     ws.cell(3, type_col).value = "缺陷"
     ws.cell(3, level_col).value = "B"
@@ -1311,6 +1348,8 @@ def clear_issue_rows(ws: Any, start_row: int = 3) -> None:
     for row in range(start_row, ws.max_row + 1):
         for col in range(1, ws.max_column + 1):
             ws.cell(row, col).value = None
+            # 历史模版的问题描述常自带 Jira 超链接，只清值会留下“幽灵链接”
+            ws.cell(row, col).hyperlink = None
 
 
 def find_issue_sheet_columns(ws: Any) -> dict[str, int]:
@@ -2053,6 +2092,11 @@ ISSUE_WEIGHTED_ALIASES: list[tuple[int, tuple[str, ...]]] = [
     # (6, ("信号源", "source", "input")),
     (6, ("信号源",)),
     (6, ("osd", "osd菜单")),
+    # 2026-09-03 TP040 踩坑补齐：多窗口/高亮/3D LUT/视频播放类缺陷此前零覆盖，全被 hdmi/osd 裸词误映射
+    (8, ("多窗口", "multiwindow", "multi_window")),
+    (6, ("高亮",)),
+    (8, ("3dlut", "3d_lut")),
+    (6, ("视频播放", "播放器", "player")),
     (6, ("定时", "timer", "关机定时", "sleeptimer")),
     (6, ("lan", "网络", "network")),
     (6, ("usb", "u盘")),
@@ -2070,6 +2114,10 @@ def issue_case_match_score(issue_text: str, row_text: str) -> int:
             score += weight
     if issue_text in row_text or row_text in issue_text:
         score += 6
+    # 系统设置/setting 类缺陷（如端口版本选择）应优先落在“设置”用例行，
+    # 而不是被同名接口裸词拉进“功能检查/触摸测试”等平级行（曾致 TP040 HDMI 缺陷误映射 3 行）。
+    if score >= 6 and ("设置" in issue_text or "setting" in issue_text) and "设置" in row_text:
+        score += 4
     return score
 
 
@@ -2094,8 +2142,16 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
         row: case_row_title_text(ws, row, result_col) for row in data_rows
     }
 
+    # 值存 Jira 单号（而非主题文本），供备注列按行精确写入各自的缺陷号
+    refs_by_text: dict[str, list[str]] = {}
+    for issue in task.issues:
+        text = issue_search_text(issue)
+        ref = normalize_text(issue.issue_id) or normalize_text(issue.url)
+        if text and ref and ref not in refs_by_text.setdefault(text, []):
+            refs_by_text[text].append(ref)
+
     result: dict[int, set[str]] = {}
-    for issue_text in task_issue_search_texts(task):
+    for issue_text in refs_by_text:
         scored = [(issue_case_match_score(issue_text, row_texts[row]), row) for row in data_rows]
         scored.sort(key=lambda x: -x[0])
         if not scored or scored[0][0] < 6:
@@ -2127,7 +2183,7 @@ def build_case_sheet_issue_row_map(ws: Any, task: TaskContext) -> dict[int, list
             candidates = candidates[:MAX_ISSUE_ROW_MAPPINGS]
 
         for row in candidates:
-            result.setdefault(row, set()).add(issue_text)
+            result.setdefault(row, set()).update(refs_by_text[issue_text])
 
     return {row: sorted(refs) for row, refs in result.items()}
 
@@ -2154,10 +2210,11 @@ def apply_issue_refs_to_case_sheet(ws: Any, row_map: dict[int, list[str]], task:
     remark_col = find_case_sheet_remark_col(ws, header_row)
     if remark_col is None:
         return
-    ref_text = "；".join(issue_reference_tokens(task))
-    if not ref_text:
-        return
-    for row in row_map:
+    # 按行写入该行实际映射到的 Jira 单号；不能用全任务并集，否则每个 FAIL 行都会挂上全部缺陷（TP040 误映射观感来源之一）。
+    for row, refs in row_map.items():
+        ref_text = "；".join(refs)
+        if not ref_text:
+            continue
         current = normalize_text(ws.cell(row, remark_col).value)
         if current:
             if ref_text not in current:
@@ -2166,13 +2223,30 @@ def apply_issue_refs_to_case_sheet(ws: Any, row_map: dict[int, list[str]], task:
             ws.cell(row, remark_col).value = ref_text
 
 
+# 模版多由历史报告转制而来，「实际结果/测试数据/执行方式」列常残留上一次的 PASS/FAIL 等结果值。
+# 新报告必须以 PTC 真实状态回写，这些残留一律清空（非结果类的正常数据内容保留，不整列清除）。
+_STALE_RESULT_RE = re.compile(
+    r"^(?:p\.?a\.?s\.?s\.?|f\.?a\.?i\.?l\.?(?:ed)?|测试通过|测试不通过|不通过|通过|正常|异常|n/?a|nr|—|-|/|√|×|x)$",
+    re.IGNORECASE,
+)
+
+
+def _is_stale_result_value(value: object) -> bool:
+    text = normalize_text(value)
+    return bool(text) and _STALE_RESULT_RE.match(text) is not None
+
+
 def clear_remark_data_columns(wb: Workbook) -> None:
     for ws in wb.worksheets:
         remark_headers: list[tuple[int, int]] = []
+        result_headers: list[tuple[int, int]] = []
         for row in ws.iter_rows():
             for cell in row:
-                if normalize_text(cell.value) == "备注":
+                header = normalize_text(cell.value)
+                if header == "备注":
                     remark_headers.append((cell.row, cell.column))
+                elif header in {"实际结果", "测试数据", "执行方式"}:
+                    result_headers.append((cell.row, cell.column))
         for header_row, col in remark_headers:
             for row in range(header_row + 1, ws.max_row + 1):
                 cell = ws.cell(row, col)
@@ -2180,6 +2254,14 @@ def clear_remark_data_columns(wb: Workbook) -> None:
                     continue
                 cell.value = None
                 cell.hyperlink = None
+        for header_row, col in result_headers:
+            for row in range(header_row + 1, ws.max_row + 1):
+                cell = ws.cell(row, col)
+                if isinstance(cell, MergedCell):
+                    continue
+                if _is_stale_result_value(cell.value):
+                    cell.value = None
+                    cell.hyperlink = None
 
 
 def detect_size_token(task: TaskContext) -> str | None:
@@ -3291,6 +3373,15 @@ def read_jira_cookie_header_from_cookie_db(cookie_db_path: Path, password: str) 
         fd, temp_copy = tempfile.mkstemp(suffix=".sqlite")
         os.close(fd)
         shutil.copy2(cookie_db_path, temp_copy)
+        # Chrome 运行中时最新 cookie（含 JSESSIONID 会话 cookie）往往还在 -wal 里，
+        # 只拷主 DB 会读到旧快照甚至 0 行，必须连 -wal/-shm 一起拷。
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(str(cookie_db_path) + suffix)
+            if sidecar.is_file():
+                try:
+                    shutil.copy2(sidecar, temp_copy + suffix)
+                except OSError:
+                    pass
 
         conn = sqlite3.connect(temp_copy)
         try:
@@ -3305,7 +3396,11 @@ def read_jira_cookie_header_from_cookie_db(cookie_db_path: Path, password: str) 
             conn.close()
     finally:
         if temp_copy and os.path.exists(temp_copy):
-            os.unlink(temp_copy)
+            for extra in ("", "-wal", "-shm"):
+                try:
+                    os.unlink(temp_copy + extra)
+                except OSError:
+                    pass
 
     parts: list[str] = []
     for name, value, encrypted_value in rows:
@@ -3412,7 +3507,8 @@ def fetch_single_jira_issue_from_html(session: Any, issue_key: str) -> list[Issu
     if response.status_code == 401:
         raise RuleError(
             f"Jira cookie 已失效（HTTP 401），无法获取缺陷 {issue_key} 的详细信息。"
-            f"\n请运行『codex jira-cookie』更新 Jira 登录态后重试。"
+            f"\n请在 Chrome 里打开 https://jira.cvte.com 重新登录一次（脚本会自动从 Chrome 提取并刷新登录态），"
+            f"或设置环境变量 JIRA_COOKIE_HEADER 后重试。"
         )
     if response.status_code != 200:
         detail = compact_error_excerpt(response.text)
@@ -3441,7 +3537,8 @@ def fetch_single_jira_issue(session: Any, issue_key: str) -> list[IssueItem]:
         if response.status_code == 401:
             raise RuleError(
                 f"Jira cookie 已失效（HTTP 401），无法获取缺陷 {issue_key} 的详细信息。"
-                f"\n请重新运行『codex jira-cookie』更新 Jira 登录态后重试。"
+                f"\n请在 Chrome 里打开 https://jira.cvte.com 重新登录一次（脚本会自动从 Chrome 提取并刷新登录态），"
+                f"或设置环境变量 JIRA_COOKIE_HEADER 后重试。"
             )
         if response.status_code != 200:
             detail = compact_error_excerpt(payload_text(payload) or response.text)
@@ -4202,11 +4299,12 @@ def verify_trial_fail_mappings(wb: Workbook, task: TaskContext) -> None:
         return
     if not any(normalize_text(item.summary) for item in task.issues):
         return
-    skip_trial_sheets = _is_evt_dvt_project(task)
+    if _is_evt_dvt_project(task):
+        # EVT/DVT 项目报告无法通过标题可靠映射 Jira→用例行，输出以实际（源）报告为准；
+        # Jira 只需挂在问题清单 sheet（generate_evt_dvt_project_report 已写入），不做行级追溯校验。
+        return
     for ws in wb.worksheets:
         if ws.title.strip() in {"封面", "首页", "测试大纲", "测试大纲 ", "问题清单", "履历"}:
-            continue
-        if skip_trial_sheets and _is_trial_category_sheet(ws.title):
             continue
         mapped_result = integration_sheet_result(task, ws.title)
         if not mapped_result or normalize_result(mapped_result) != "FAIL":
@@ -4274,11 +4372,106 @@ def verify_version_image_placed(wb: Workbook, task: TaskContext) -> None:
         raise RuleError("用户提供了版本信息图片，但输出报告测试大纲中未嵌入图片")
 
 
+_XML_CELL_RE = re.compile(r'<c\b((?:[^>"]|"[^"]*")*?)(?:/>|>(.*?)</c>)', re.DOTALL)
+_XML_HYPERLINK_RE = re.compile(r'<hyperlink\b[^>]*\bref="([A-Z]+[0-9]+)(?::[A-Z]+[0-9]+)?"')
+
+
+def verify_no_ghost_hyperlinks(output_path: Path) -> None:
+    """XML 层终检：任何携带 hyperlink 的单元格必须有可见文字。
+
+    openpyxl 回读时会在 cell.value 为 None 的情况下把 hyperlink target 回填为
+    value（2026-09-03 TP040 踩坑），"空白但可点击"的幽灵链接对它不可见，
+    而 Excel/WPS 会原样展示给用户。因此最终复检必须直接解析保存后的 sheet XML。
+    """
+    ghosts: list[str] = []
+    with zipfile.ZipFile(output_path) as zf:
+        # 用 zip 内的 workbook.xml + rels 建立 sheet part -> 标题 映射
+        # （不能依赖 openpyxl 的 ws.path：3.1.5 会给出 sheetNone.xml 这类坏路径）
+        wb_xml = zf.read("xl/workbook.xml").decode("utf-8", "replace")
+        rels_xml = zf.read("xl/_rels/workbook.xml.rels").decode("utf-8", "replace")
+        rid_to_target: dict[str, str] = {}
+        for rm in re.finditer(r"<Relationship\b[^>]*>", rels_xml):
+            tag = rm.group(0)
+            idm = re.search(r'Id="([^"]+)"', tag)
+            tgt = re.search(r'Target="([^"]+)"', tag)
+            if idm and tgt:
+                target = tgt.group(1).lstrip("/")
+                if not target.startswith("xl/"):
+                    target = "xl/" + target
+                rid_to_target[idm.group(1)] = target
+        sheet_parts: dict[str, str] = {}
+        for sm in re.finditer(r"<sheet\b[^>]*?/?>", wb_xml):
+            tag = sm.group(0)
+            nm = re.search(r'name="([^"]+)"', tag)
+            rid = re.search(r'r:id="([^"]+)"', tag)
+            if nm and rid and rid.group(1) in rid_to_target:
+                sheet_parts[rid_to_target[rid.group(1)]] = nm.group(1)
+        for part, title in sheet_parts.items():
+            if not re.match(r"xl/worksheets/sheet\d+\.xml$", part):
+                continue
+            xml = zf.read(part).decode("utf-8", "replace")
+            refs = _XML_HYPERLINK_RE.findall(xml)
+            if not refs:
+                continue
+            cells: dict[str, str] = {}
+            for m in _XML_CELL_RE.finditer(xml):
+                attrs, body = m.group(1), m.group(2) or ""
+                rm = re.search(r'\br="([A-Z]+[0-9]+)"', attrs)
+                if rm:
+                    cells[rm.group(1)] = body
+            for ref in refs:
+                anchor = ref.split(":")[0]
+                body = cells.get(anchor)
+                if body is None:
+                    has_text = False
+                elif re.search(r"<v>\s*[!-~]", body):  # 非空 <v>（数字或共享字符串索引）
+                    has_text = True
+                else:
+                    tm = re.search(r"<t[^>]*>(.*?)</t>", body, re.DOTALL)
+                    has_text = bool(tm and tm.group(1).strip())
+                if not has_text:
+                    ghosts.append(f"{title}!{anchor}")
+    if ghosts:
+        raise RuleError(
+            "幽灵链接自检失败（单元格带超链接但无可见文字，Excel 中显示空白却可点击）: "
+            + "、".join(ghosts[:20])
+        )
+
+
+def verify_no_stale_result_tokens(wb: Workbook) -> None:
+    """生成后终检：被清空的模板历史结果列（测试数据/执行方式）不允许残留
+    PASS/FAIL 类整值——clear_remark_data_columns 的清除必须真正落地。
+    （实际结果由生成器主动回写，不在本检查范围。）"""
+    violations: list[str] = []
+    for ws in wb.worksheets:
+        header_cells: list[tuple[int, int]] = []
+        for row in ws.iter_rows():
+            for cell in row:
+                if normalize_text(cell.value) in {"测试数据", "执行方式"}:
+                    header_cells.append((cell.row, cell.column))
+        for header_row, col in header_cells:
+            for row in range(header_row + 1, ws.max_row + 1):
+                value = ws.cell(row, col).value
+                if _is_stale_result_value(value):
+                    violations.append(
+                        f"{ws.title}!{get_column_letter(col)}{row}={normalize_text(value)}"
+                    )
+    if violations:
+        raise RuleError(
+            "结果残留自检失败（测试数据/执行方式列不允许残留模板历史 PASS/FAIL）: "
+            + "、".join(violations[:20])
+        )
+
+
 def verify_generated_report(output_path: Path, task: TaskContext) -> None:
     wb = load_workbook(output_path, data_only=False)
     verify_version_image_placed(wb, task)
     verify_issue_sheet_url(wb, task)
     verify_trial_fail_mappings(wb, task)
+    if not _is_evt_dvt_project(task):
+        # EVT/DVT 以测试员源报告为准，其结果列是真实数据而非模板残留，不做残留拦截
+        verify_no_stale_result_tokens(wb)
+    verify_no_ghost_hyperlinks(output_path)
 
 
 def finish_generated_report(output_path: Path, task: TaskContext) -> Path:
@@ -4732,6 +4925,8 @@ def launch_chrome_login(timeout_seconds: int = PTC_LOGIN_TIMEOUT_SECONDS) -> str
     options.add_argument("--proxy-bypass-list=*")
     # ==================================
 
+    # Chrome 刚升级后 selenium-manager 需联网匹配/下载驱动，慢网下会静默数分钟——必须提前告知用户。
+    print("正在启动 Chrome 自动登录（若 Chrome 刚升级，首次需联网下载驱动，可能耗时数分钟，请耐心等待）…", flush=True)
     try:
         driver = webdriver.Chrome(options=options)
     except WebDriverException as exc:
@@ -4774,6 +4969,7 @@ def ensure_valid_ptc_token(
                 return persist_ptc_token(token, source=source)
             last_invalid_message = f"{source} token 无效: {message}"
     if allow_login:
+        print(f"未检测到有效 PTC 登录（{last_invalid_message}），转入自动登录流程。", flush=True)
         return launch_chrome_login()
     raise RuleError(last_invalid_message)
 
@@ -5220,7 +5416,7 @@ def generate_task_jsons_from_instruction(
         for target_date in target_dates:
             plan_records.extend(fetch_test_plan_records_for_date(token, target_date))
     else:
-        raise RuleError("指令中没有识别到 PTC 编号或目标日期")
+        raise unrecognized_instruction_error(instruction)
 
     result_paths: list[Path] = []
     seen_plan_ids: set[str] = set()
@@ -5237,6 +5433,21 @@ def generate_task_jsons_from_instruction(
     return result_paths
 
 
+def unrecognized_instruction_error(instruction: str) -> RuleError:
+    """指令解析失败时的可操作提示：区分「机型名/Jira 关键字」误输入与格式提醒。"""
+    hint = ""
+    if re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", normalize_text(instruction).upper()):
+        hint = (
+            f"\n你输入的“{normalize_text(instruction)}”更像机型名/Jira 关键字（报告文件名前缀），不是 PTC 编号；"
+            f"如果不知道对应 PTC 编号，可输入该任务的目标日期（如 2026-08-17 或「今天」）让脚本列出当天全部任务。"
+        )
+    return RuleError(
+        "指令中没有识别到 PTC 编号或目标日期。"
+        "\n支持形式：PTC 编号（如 PTC-20260817-TP040，可多个）、日期（如 2026-08-17、今天、周五，列出当天全部任务）。"
+        + hint
+    )
+
+
 def build_tasks_from_instruction(
     *,
     instruction: str,
@@ -5251,7 +5462,7 @@ def build_tasks_from_instruction(
         for target_date in target_dates:
             plan_records.extend(fetch_test_plan_records_for_date(token, target_date))
     else:
-        raise RuleError("指令中没有识别到 PTC 编号或目标日期")
+        raise unrecognized_instruction_error(instruction)
 
     tasks: list[TaskContext] = []
     seen_plan_ids: set[str] = set()
@@ -5677,6 +5888,8 @@ def upload_report_via_browser(
         options.add_argument("--no-proxy-server")
         options.add_argument("--proxy-server='direct://'")
         options.add_argument("--proxy-bypass-list=*")
+        # Chrome 刚自动升级时 selenium-manager 需联网下载匹配的 chromedriver，内网直连 Google 可能耗时十分钟级。
+        print("正在启动上传用 Chrome（若 Chrome 刚升级，首次需联网下载驱动，可能耗时数分钟）…", flush=True)
         driver = webdriver.Chrome(options=options)
         activate_chrome_window()
 
